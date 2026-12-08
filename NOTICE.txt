@@ -1,0 +1,70 @@
+牌桌 (PaiZhuo) — a personal practice tool for a trading card game
+====================================================================
+
+This tool is an unofficial, non-commercial, personal project. It is not affiliated with, endorsed by,
+or sponsored by The Pokémon Company, Nintendo, Creatures Inc. or GAME FREAK inc. Card names, card texts
+and card images are the property of their respective owners.
+
+1. Rules engine, card effects and computer opponent (engine.js)
+----------------------------------------------------------------
+engine.js is a MODIFIED form of parts of the open-source project
+
+    PtcgDeckAgent — https://github.com/beralee/PtcgDeckAgent
+    revision 81f3aee542c393bc5ec5761e85da0ec37636f743 (2026-10-06)
+    licensed under the Apache License, Version 2.0 (see LICENSE.txt)
+
+What was changed:
+  * 640 of the project's GDScript source files (scripts/data, scripts/engine, scripts/effects and the
+    rule-based parts of scripts/ai, plus the CardDatabase autoload) were machine-translated to
+    JavaScript with a purpose-built translator (gd2js); nothing was rewritten by hand.
+  * The parts that need a language model, the updater, the recorder, the Godot scenes and all other user
+    interface code of the original are NOT included.
+  * The search-based planner of the computer opponent is included but switched off; the opponent uses
+    the project's deck-specific rule-based play styles, or the general play style of this tool
+    (pilot.js) where that one played the deck better in tests.
+At run time core.js changes the behaviour of the translated code in these places:
+  * EffectRegistry.register_pokemon_card and EffectRegistry.register_all are wrapped, so that the cards
+    this tool adds (section 2) get their effects there instead of through the engine's lookup by
+    attack name;
+  * CardData.is_tera_pokemon goes by the card's data alone for the cards this tool adds (the original also
+    counts any Pokémon with an attack that needs three different types of energy, which is right for the
+    cards it was written for only);
+  * AILegalActionBuilder._collect_energy_subsets looks at no more than ten attached energy cards
+    (the original lists every subset, which stops responding with many cards attached);
+  * the computer opponent's choice of action is wrapped for the four levels (lapses for the lower
+    three, a look-ahead for the highest).
+
+2. Card and deck data (cards.json, decks.json, meta.json)
+----------------------------------------------------------
+Card text data and the 112 bundled tournament deck lists come from the data bundled with PtcgDeckAgent
+(which credits tcg.mik.moe as its source). The twelve preconstructed product decks (six "大师战略卡组",
+the two decks of the "30周年庆典 豪华卡组套装" and the four decks of "对战学院") were entered from public
+card lists (wiki.52poke.com).
+cards.json also holds 1631 cards that are NOT from PtcgDeckAgent (marked "auto"): 1623 Pokémon and 8
+trainer cards of the official Simplified Chinese card list, taken from the dataset named in section 3.
+Their names, numbers and texts are the official ones. Their effects are copies of the effect objects
+PtcgDeckAgent builds for cards with the same text, with the numbers exchanged, or (for a few) classes of
+PtcgDeckAgent chosen by hand; four small effect classes for them are part of core.js. Which card each
+of these Pokémon evolves from was derived from the species table of PokéAPI
+(https://github.com/PokeAPI/pokeapi, data/v2/csv/pokemon_species.csv, revision
+5787c890a4d0650e4c624bf1d17e5e7286b4500c).
+meta.json also carries two small data files of PtcgDeckAgent that its engine reads at run time
+(card_tag_overrides.json and ucis_registry_v1.json).
+
+3. Printings index (prints.json) and card images
+-------------------------------------------------
+prints.json lists, for every card, the Simplified Chinese printings found in the public dataset
+"PTCG-CHS-Datasets" (https://github.com/duanxr/PTCG-CHS-Datasets, revision
+76c1f5214bcd766a6ae15ef2904fb0adeb4d5a94 of 2026-11-14): collection, number, rarity and the position of
+the picture inside that dataset. NO card image is included in this tool. Pictures are requested by the
+browser at run time from that public dataset, at that same revision (the address can be changed or
+switched off in the settings), and are only kept in the browser's own cache on the device.
+The Chinese name and attack text of one card that PtcgDeckAgent only has in English were taken from the
+same dataset (meta.json, "zh").
+
+4. Everything else
+-------------------
+runtime.js (a small stand-in for the Godot built-ins the engine needs), core.js, pilot.js (the general
+play style of the computer opponent), the user interface
+(index.html, app.css, boot.js, ui.js, zh.js, decks.js, battle.js), sw.js and the icons were written for
+this tool and may be used under the same Apache License, Version 2.0.

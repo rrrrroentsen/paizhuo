@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>牌桌 · 个人练牌</title>
+<meta name="description" content="个人用的集换式卡牌对战练习工具（非官方）">
+<meta name="theme-color" content="#101816">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="牌桌">
+<meta name="format-detection" content="telephone=no">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="boot" class="boot">
+	<div class="boot-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+	<div class="boot-name">牌桌</div>
+	<div class="boot-text" id="boot-text">正在准备…</div>
+	<div class="boot-bar"><b id="boot-bar"></b></div>
+	<div class="boot-err" id="boot-err" hidden></div>
+</div>
+<div id="app" hidden></div>
+<div id="layer"></div>
+<div id="toasts" aria-live="polite"></div>
+<noscript><div class="boot"><div class="boot-text">这个工具需要开启 JavaScript 才能使用。</div></div></noscript>
+<script src="boot.js"></script>
+</body>
+</html>
