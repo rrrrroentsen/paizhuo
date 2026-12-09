@@ -6,7 +6,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
 "use strict";
 
-const VERSION = "1.5.0";
+const VERSION = "1.6.0";
 const STORE_PREFIX = "ptcgtable:v1:";
 // pilot.js: the general play style for decks that have none of their own
 const PilotLib = (typeof module === "object" && module.exports) ? require("./pilot.js") : (typeof self !== "undefined" ? self.PTCGPilot : null);
@@ -390,6 +390,7 @@ function create(opts) {
 		if (skins[k]) { delete skins[k]; store.set("skins", skins); }
 		core.clearProgress(id);                                  // a deck made later could get the same number
 		core.setMat(null, id);
+		core.setNote(id, "");
 		return true;
 	};
 	core.copyDeck = function (id, name) {
@@ -407,6 +408,8 @@ function create(opts) {
 		store.set("skins", skins);
 		const own = core.mats().decks[String(Number(id))];
 		if (own) core.setMat(own, newId);                        // a background chosen for the deck goes along with the copy
+		const note = core.noteOf(id);
+		if (note) core.setNote(newId, note);                     // and so do the player's notes on it
 		return newId;
 	};
 	core.makeEntry = function (uid, count) {
@@ -763,9 +766,48 @@ function create(opts) {
 		return core.tutor();
 	};
 
+	// ------------------------------------------------------------ the player's own notes on a deck
+	// { "<deck id>": text }: plain text, one piece per deck, for the built-in decks and the player's own alike.
+	// Line ends are kept; characters that cannot be seen are dropped; a note is at most NOTE_MAX characters.
+	const NOTE_MAX = 4000, NOTES_MAX = 600;
+	function cleanNote(t) {
+		if (typeof t !== "string") return "";
+		t = t.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/g, "").replace(/[ \t]+\n/g, "\n").replace(/\n{4,}/g, "\n\n\n");
+		t = t.replace(/^\s*\n/, "").replace(/\s+$/, "");
+		return Array.from(t).slice(0, NOTE_MAX).join("");
+	}
+	function cleanNotes(obj) {
+		const out = Object.create(null);
+		if (!obj || typeof obj !== "object") return out;
+		let n = 0;
+		for (const k of Object.keys(obj)) {
+			if (!/^\d{1,12}$/.test(k) || Number(k) <= 0 || n >= NOTES_MAX) continue;
+			const t = cleanNote(obj[k]);
+			if (t && !out[String(Number(k))]) { out[String(Number(k))] = t; n++; }
+		}
+		return out;
+	}
+	core.NOTE_MAX = NOTE_MAX;
+	core.cleanNote = cleanNote;
+	core.notes = function () { return cleanNotes(store.get("notes", null)); };
+	const noteKey = function (deckId) { const n = Number(deckId); return deckId != null && deckId !== "" && Number.isInteger(n) && n > 0 && n <= 999999999999 ? String(n) : ""; };
+	core.noteOf = function (deckId) { const k = noteKey(deckId); return k ? (core.notes()[k] || "") : ""; };
+	// false: the device did not keep it (the note stays as it was)
+	core.setNote = function (deckId, text) {
+		const k = noteKey(deckId);
+		if (!k) return false;
+		const all = core.notes(), t = cleanNote(text);
+		if (t) {
+			if (!all[k] && Object.keys(all).length >= NOTES_MAX) return false;
+			all[k] = t;
+		} else if (all[k]) delete all[k];
+		else return true;
+		return store.set("notes", all);
+	};
+
 	// ------------------------------------------------------------ backup
 	core.exportBackup = function () {
-		return { app: "ptcgtable", version: VERSION, exported: new Date().toISOString(), userdecks: store.get("userdecks", {}), skins: store.get("skins", {}), prefs: store.get("prefs", {}), records: store.get("records", []), progress: core.progressAll(), mat: core.mats() };
+		return { app: "ptcgtable", version: VERSION, exported: new Date().toISOString(), userdecks: store.get("userdecks", {}), skins: store.get("skins", {}), prefs: store.get("prefs", {}), records: store.get("records", []), progress: core.progressAll(), mat: core.mats(), notes: core.notes() };
 	};
 	core.importBackup = function (obj, mode) {
 		if (!obj || obj.app !== "ptcgtable" || typeof obj.userdecks !== "object") throw new Error("不是这个工具的备份文件");
@@ -858,11 +900,19 @@ function create(opts) {
 			if (!cur.cur && matIn.cur) cur.cur = matIn.cur;
 			store.set("mat", cleanMat(cur));
 		}
-		return { decks: Object.keys(safeDecks).length, records: recs.length, mats: core.mats().imgs.map((im) => im.id) };
+		// notes: all of the backup's when replacing; when merging, a deck without a note here takes the backup's
+		const notesIn = cleanNotes(obj.notes);
+		if (mode === "replace") store.set("notes", notesIn);
+		else if (obj.notes && typeof obj.notes === "object") {
+			const cur = core.notes();
+			for (const k of Object.keys(notesIn)) if (!cur[k] && Object.keys(cur).length < NOTES_MAX) cur[k] = notesIn[k];
+			store.set("notes", cur);
+		}
+		return { decks: Object.keys(safeDecks).length, records: recs.length, mats: core.mats().imgs.map((im) => im.id), notes: Object.keys(notesIn).length };
 	};
 	core.clearAll = function () {
 		for (const k of Object.keys(userDecks)) { try { db.delete_deck(Number(k)); } catch (e) { /* ignore */ } delete userDecks[k]; }
-		for (const k of ["userdecks", "skins", "prefs", "records", "current", "progress", "mat", "tutor", "look"]) store.remove(k);
+		for (const k of ["userdecks", "skins", "prefs", "records", "current", "progress", "mat", "tutor", "look", "notes"]) store.remove(k);
 	};
 
 	// ------------------------------------------------------------ which AI pilot a deck gets

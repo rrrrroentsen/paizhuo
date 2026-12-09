@@ -701,7 +701,7 @@ function importBackup() {
 			const tell = function () {
 				const here = new Set(core.mats().imgs.map(function (im) { return im.id; }));
 				const n = obj.matImages && typeof obj.matImages === "object" ? Object.keys(obj.matImages).filter(function (id) { return here.has(id); }).length : 0;
-				App.toast("已导入 " + r.decks + " 副卡组、" + r.records + " 条战绩" + (n ? "、" + n + " 张背景图" : ""), 3000);
+				App.toast("已导入 " + r.decks + " 副卡组、" + r.records + " 条战绩" + (r.notes ? "、" + r.notes + " 份卡组笔记" : "") + (n ? "、" + n + " 张背景图" : ""), 3000);
 				render();
 			};
 			// the player's background pictures are put back after the rest (they are opened and saved one by one)
@@ -722,6 +722,7 @@ App.start = function (o) {
 	shown = core.zhText;
 	if (App.initTheme) App.initTheme(core);
 	if (App.initDecks) App.initDecks(core);
+	if (App.initGuide) App.initGuide(core, o.data.guides);
 	if (App.initMat) App.initMat(core);
 	if (App.initTutor) App.initTutor(core);
 	if (App.initBattle) App.initBattle(core);

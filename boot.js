@@ -1,7 +1,7 @@
 // 牌桌 · boot — loads the engine and data with visible progress, then hands over to the interface.
 (function () {
 	"use strict";
-	var VERSION = "1.5.0";
+	var VERSION = "1.6.0";
 	// The look chosen last time goes on before anything is drawn (theme.js keeps this copy and puts the look on again
 	// when the interface starts). A device that never chose one has no copy and stays as the stylesheet is.
 	try {
@@ -30,13 +30,14 @@
 		["ui.js", "载入界面…"],
 		["zh.js", "载入界面…"],
 		["decks.js", "载入界面…"],
+		["guide.js", "载入界面…"],
 		["fx.js", "载入界面…"],
 		["mat.js", "载入界面…"],
 		["theme.js", "载入界面…"],
 		["tutor.js", "载入界面…"],
 		["battle.js", "载入界面…"]
 	];
-	var dataFiles = ["cards.json", "decks.json", "prints.json", "meta.json"];
+	var dataFiles = ["cards.json", "decks.json", "prints.json", "meta.json", "guides.json"];
 	var total = steps.length + dataFiles.length + 1, done = 0;
 
 	function progress(label) {
@@ -91,7 +92,7 @@
 			current = "启动";
 			text.textContent = "启动规则引擎…";
 			return paint().then(function () {
-				var data = { cards: arr[0], decks: arr[1], prints: arr[2], meta: arr[3], files: arr[3].files || {} };
+				var data = { cards: arr[0], decks: arr[1], prints: arr[2], meta: arr[3], guides: arr[4], files: arr[3].files || {} };
 				window.App.start({ GD: window.GD, PTCG: window.PTCG, data: data, version: VERSION });
 				progress("");
 				document.getElementById("boot").remove();

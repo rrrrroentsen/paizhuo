@@ -145,9 +145,18 @@ App.views.deck = function (args) {
 	const kind = core.deckKind(id);
 	const pc = core.precon(id);
 	const actions = [];
+	// the guide is long: the way to play with the deck is also at the head of the page
+	const ready = sum.total === 60 && !core.validateDeck(d).length;
+	actions.push(h("button", { type: "button", class: "btn btn-primary btn-sm deck-use", "aria-label": "用这副打", disabled: ready ? null : true, onclick: function () { core.setPrefs({ lastPlayerDeck: id }); App.go(""); App.toast("已选为我的卡组"); } }, icon("play"), h("span", { text: "用这副打" })));
 	if (kind === "user") actions.push(h("button", { type: "button", class: "btn btn-plain btn-sm", onclick: function () { App.go("edit/" + id); } }, icon("edit"), "编辑"));
 	const main = App.page(sum.name, { back: function () { App.go("decks/" + kind); }, sub: pc ? pc.product + " · " + pc.date + " 发售" : KIND_LABEL[kind], actions: actions });
 	const body = main.body;
+
+	// what the deck is about comes first: its plan, its core Pokémon, a note for every card, the player's own notes
+	if (App.guidePanel) body.appendChild(App.guidePanel(id, { open: function (uid) {
+		const e = core.deckEntries(id).find(function (x) { return x.uid === uid; });
+		if (e) openCardInDeck(id, e);
+	} }));
 
 	const problems = sum.total === 60 ? core.validateDeck(d) : ["卡组现在是 " + sum.total + " 张，要正好 60 张才能对战"];
 	const bar = h("section", { class: "panel deck-actions" });
@@ -186,12 +195,6 @@ App.views.deck = function (args) {
 		};
 		fillMat();
 		body.appendChild(h("section", { class: "panel" }, h("h2", { text: "牌桌背景" }), matRow));
-	}
-
-	if (d.strategy && String(d.strategy).trim()) {
-		const det = h("details", { class: "panel strategy" }, h("summary", { text: "这副卡组的打法思路" }));
-		for (const para of String(d.strategy).split(/\n+/)) if (para.trim()) det.appendChild(h("p", { text: para.trim() }));
-		body.appendChild(det);
 	}
 
 	const groups = sortedEntries(id);

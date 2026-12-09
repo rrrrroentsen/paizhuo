@@ -181,8 +181,50 @@ a { color: inherit; text-decoration: none; }
 .tile-mixed { position: absolute; left: 4px; top: 4px; padding: 0 5px; border-radius: 5px; background: rgba(0, 0, 0, .7); color: var(--acc-d); font-size: 10px; z-index: 2; }
 .tile-name { min-width: 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile.missing { opacity: .5; }
-.strategy summary { cursor: pointer; font-weight: 700; }
-.strategy p { color: var(--muted); font-size: 13.5px; margin-top: 6px; }
+@media (max-width: 419px) { .deck-use > span { display: none; } }      /* a narrow screen: the name of the deck needs the room */
+/* the guide at the top of a deck's page (guide.js) */
+.guide { gap: 12px; }
+.guide-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 10px; flex-wrap: wrap; }
+.guide-head h2 { display: flex; align-items: center; gap: 6px; }
+.guide-head h2 .ic { width: 18px; height: 18px; color: var(--acc-t); }
+.guide-arch { font-size: 12.5px; padding: 2px 10px; border-radius: 999px; background: rgba(var(--accr), .14); color: var(--acc-t); border: 1px solid rgba(var(--accr), .35); min-width: 0; overflow-wrap: anywhere; }
+.guide-one { font-size: 15px; line-height: 1.7; }
+.guide-core { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 8px; }
+.guide-chip, .guide-card { display: flex; flex-direction: column; gap: 3px; width: 100%; min-width: 0; text-align: left; padding: 9px 11px; border-radius: var(--r-s); background: var(--panel2); border: 1px solid var(--line); overflow-wrap: anywhere; }
+.gc-head { display: flex; align-items: baseline; gap: 4px 7px; flex-wrap: wrap; }
+.gc-head b { font-size: 14.5px; }
+.gc-head i { font-style: normal; font-size: 12.5px; color: var(--acc-t); }
+.gc-head em { font-style: normal; font-size: 11.5px; padding: 1px 8px; border-radius: 999px; background: var(--panel3); color: var(--muted); }
+.gc-head em.ace { background: rgba(var(--accr), .16); color: var(--acc-t); }
+.guide-chip small { font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+.guide-chip small.move { color: var(--soft); }
+.guide-plan { display: flex; flex-direction: column; gap: 9px; margin: 0; }
+.guide-plan > div { display: grid; grid-template-columns: 4.2em minmax(0, 1fr); gap: 10px; align-items: start; }
+.guide-plan dt { font-size: 12.5px; font-weight: 700; text-align: center; padding: 3px 0; border-radius: 8px; background: var(--panel3); color: var(--soft); }
+.guide-plan .gp-risk dt { background: rgba(238, 111, 98, .16); color: var(--red-t); }
+.guide-plan dd { margin: 0; font-size: 14px; line-height: 1.65; color: var(--soft); overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 6px; }
+.guide-plan dt { align-self: start; }
+.guide-plan .gp-role dt, .guide-plan .gp-line dt, .guide-plan .gp-energy dt { font-size: 11.5px; padding: 3px 2px; }
+.guide-also { font-size: 13.5px; line-height: 1.65; color: var(--muted); padding: 8px 10px; border-left: 3px solid rgba(var(--accr), .5); background: var(--panel2); border-radius: 0 var(--r-s) var(--r-s) 0; overflow-wrap: anywhere; }
+.guide-also b { color: var(--soft); }
+.guide-cards, .guide-note { border-top: 1px solid var(--line); padding-top: 10px; }
+.guide-cards summary { cursor: pointer; display: flex; align-items: baseline; gap: 4px 8px; flex-wrap: wrap; min-height: 36px; list-style: none; }
+.guide-cards summary::-webkit-details-marker { display: none; }
+.guide-cards summary::before { content: "\25B8"; color: var(--acc-t); width: 1em; }
+.guide-cards[open] summary::before { content: "\25BE"; }
+.guide-cards summary b { font-size: 15px; }
+.guide-cards summary span { font-size: 12.5px; }
+.guide-cards ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.guide-cards h3 { font-size: 13px; font-weight: 700; color: var(--muted); margin-top: 14px; }
+.guide-cards ul.rest .guide-card { background: transparent; }
+.gc-text { font-size: 13.5px; line-height: 1.65; color: var(--soft); }
+.guide-note { display: flex; flex-direction: column; gap: 6px; }
+.guide-note-head { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 8px; flex-wrap: wrap; }
+.guide-note-head h3 { font-size: 15px; }
+.guide-note-head small { font-size: 12px; }
+.guide-note-text { display: block; width: 100%; box-sizing: border-box; min-height: 64px; resize: vertical; padding: 10px 12px; border-radius: var(--r-s); border: 1px solid var(--line2); background: var(--bg2); color: var(--text); font: inherit; font-size: 16px; line-height: 1.6; }
+.guide-note-text::placeholder { color: var(--faint); }
+.guide-note-text:focus { outline: 2px solid rgba(var(--accr), .6); outline-offset: 1px; }
 .print-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; margin: 10px 0 14px; }
 .print { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 4px; border-radius: 10px; border: 2px solid transparent; background: var(--panel2); }
 .print .card { width: 100%; }
