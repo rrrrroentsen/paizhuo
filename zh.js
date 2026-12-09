@@ -117,9 +117,18 @@ App.zhPrompt = function (text) {
 	}
 	return s;
 };
+// the four lines of the match record that the engine writes in English
+const LINES = [
+	[/^(.+?) keeps (.+?) from being Knocked Out$/, function (m) { return m[2] + " 没有昏厥" + (m[1] === "Knockout prevention" ? "" : "（" + m[1] + "）"); }],
+	[/^(.+?) prevents the opponent from taking Prize cards$/, function (m) { return m[1] + " 昏厥时对手不能拿奖赏卡"; }],
+	[/^Player (\d) effect deals (\d+) damage to (.+)$/, function (m) { return "玩家" + m[1] + "的效果对 " + m[3] + " 造成 " + m[2] + " 点伤害"; }],
+	[/^(.+?) attached (.+?) to (.+)$/, function (m) { return m[1] + " 将 " + m[2] + " 附着到 " + m[3]; }],
+];
 // engine messages: "[CC]" style cost codes become energy names, seat numbers become 你 / 对手
 App.zhMsg = function (text) {
-	return String(text == null ? "" : text)
+	let t = String(text == null ? "" : text);
+	if (/^[A-Za-z]|[a-z]{4} [a-z]/.test(t)) for (const [re, make] of LINES) { const m = re.exec(t); if (m) { t = make(m); break; } }
+	return t
 		.replace(/\[([GRWLPFDMYNC]{1,8})\]/g, function (_, codes) { return "【" + codes.split("").map((c) => ENERGY[c] || c).join("") + "】"; })
 		.replace(/玩家1/g, "你").replace(/玩家2/g, "对手").replace(/deck_out/g, "牌库抽完");
 };

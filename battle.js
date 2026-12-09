@@ -5,27 +5,48 @@ const App = window.App;
 const h = App.h, icon = App.icon, clear = App.clear;
 let core = null;
 const HUMAN = 0, AI = 1;
-const S = { match: null, sel: null, target: null, prompt: null, promptSheet: null, aiTimer: 0, stall: 0, logSeen: 0, legal: [], els: null, handIds: null, fresh: new Set(), overShown: false, lastTurnToast: -1, spot: 0, mounted: false };
+const S = { match: null, sel: null, target: null, prompt: null, promptSheet: null, aiTimer: 0, stall: 0, logSeen: 0, legal: [], els: null, handIds: null, fresh: new Set(), overShown: false, lastTurnToast: -1, spot: 0, mounted: false,
+	fx: null, shown: null, shownN: 0, actor: HUMAN };
 
 App.initBattle = function (c) { core = c; };
 App.battleActive = function () { return !!S.match; };
+// The beginner's tutorial (tutor.js) is a match like any other on this table, but it is kept apart from "the match in
+// progress": it has its own saved state, is never written to the records, and leaves an unfinished game alone.
+function isTutor(m) { m = m || S.match; return !!(m && m.opts && m.opts.tutorial && App.tutor); }
+function keep(m) { if (isTutor(m)) App.tutor.save(m); else core.saveCurrent(m); }
+function tick() { if (App.tutor) App.tutor.tick(); }
 App.savedMatch = function () {
-	if (S.match && !S.match.over) return { playerDeck: Number(S.match.opts.playerDeck), aiDeck: Number(S.match.opts.aiDeck), live: true };
+	if (S.match && !S.match.over && !isTutor()) return { playerDeck: Number(S.match.opts.playerDeck), aiDeck: Number(S.match.opts.aiDeck), live: true };
 	return core.loadCurrent();
 };
-App.dropSavedMatch = function () { endMatch(); core.dropCurrent(); };
-App.battleLeave = function () { S.mounted = false; stopAI(); closePrompt(); S.els = null; };
+App.dropSavedMatch = function () { if (!isTutor()) endMatch(); core.dropCurrent(); };
+App.battleLeave = function () { S.mounted = false; stopAI(); closePrompt(); if (S.fx) S.fx.clear(); S.fx = null; S.shown = null; S.els = null; tick(); };
+// for tutor.js: put a match of its own making on the table (the one that is there ends first: the engine can only
+// run one at a time), end it again, and look at what the table is waiting for
+App.battleOpen = function (make, resumed) {
+	endMatch();
+	const m = make();
+	attach(m);
+	if (resumed) S.logSeen = m.log.length;
+	App.go("battle");
+	return m;
+};
+App.battleEnd = function (onlyTutorial) { if (!onlyTutorial || isTutor()) endMatch(); tick(); };
+App.battlePeek = function () { return { match: S.match, mounted: S.mounted, pend: S.pend, sel: S.sel, target: S.target, prompt: S.prompt, promptSheet: S.promptSheet, legal: S.legal, snap: S.snap, els: S.els }; };
 
 function endMatch() {
 	stopAI(); closePrompt();
 	if (S.match) { try { S.match.dispose(); } catch (e) { /* ignore */ } }
 	S.match = null; S.sel = null; S.target = null; S.legal = []; S.handIds = null; S.fresh = new Set(); S.overShown = false; S.logSeen = 0; S.logPainted = 0; S.stall = 0; S.lastTurnToast = -1;
+	if (S.fx) S.fx.clear();
+	S.shown = null; S.shownN = 0; S.actor = HUMAN;
 	App.dropImages();
 }
 function attach(m) {
 	S.match = m;
 	m.on(function (ev) {
-		if (ev.type === "log" && ev.rec.kind === "coin" && S.mounted && !m.replaying) App.toast("投硬币：" + (ev.rec.coin ? "正面" : "反面"), 1500, ev.rec.coin ? "good" : "plain");
+		// with animations on, the coin is shown on the table instead (fx.js)
+		if (ev.type === "log" && ev.rec.kind === "coin" && S.mounted && !m.replaying && !(fxOn() && S.shown)) App.toast("投硬币：" + (ev.rec.coin ? "正面" : "反面"), 1500, ev.rec.coin ? "good" : "plain");
 	});
 }
 function playable(id) {
@@ -51,7 +72,7 @@ App.startMatch = function (o) {
 	App.go("battle");
 };
 App.resumeMatch = function () {
-	if (S.match && !S.match.over) { App.go("battle"); return; }
+	if (S.match && !S.match.over && !isTutor()) { App.go("battle"); return; }
 	const c = core.loadCurrent();
 	if (!c) { App.toast("没有可以继续的对局"); App.render(); return; }
 	const t = App.toast("正在恢复对局…", 20000);
@@ -76,6 +97,8 @@ App.views.battle = function () {
 	const m = S.match;
 	const els = {};
 	const main = h("main", { class: "battle" });
+	els.mat = h("div", { class: "b-mat", "aria-hidden": "true" });
+	main.appendChild(els.mat);
 	els.log = h("div", { class: "log" });
 	main.appendChild(h("aside", { class: "b-side b-side-l" }, h("h2", { text: "对战记录" }), els.log));
 	const board = h("section", { class: "b-board" });
@@ -89,13 +112,32 @@ App.views.battle = function () {
 	els.selbar = h("div", { class: "b-selbar", hidden: true });
 	els.hand = h("div", { class: "b-hand" });
 	els.spot = h("div", { class: "spot", hidden: true });
+	els.fx = h("div", { class: "fx-layer", "aria-hidden": "true" });
+	els.top.dataset.fx = "top";
+	els.mid.dataset.fx = "mid";
+	els.hand.dataset.fx = "myHand";
 	board.appendChild(els.top); board.appendChild(els.oppBench); board.appendChild(els.oppActive); board.appendChild(els.mid);
 	board.appendChild(els.myActive); board.appendChild(els.myBench); board.appendChild(els.bar);
 	els.handwrap = h("div", { class: "b-handwrap" }, els.selbar, els.hand);
 	board.appendChild(els.handwrap);
 	board.appendChild(els.spot);
+	board.appendChild(els.fx);
 	els.board = board;
 	main.appendChild(board);
+	S.fx = window.PTCGFx ? window.PTCGFx.create({ board: board, layer: els.fx, me: HUMAN, speed: fxSpeed, cardEl: fxCard, backEl: function () { return App.cardBack("s", "fx-back"); }, chipEl: fxChip,
+		text: function (key, b) { return core.zhText(fxText(key, b)); },             // names the engine has in English come out in Chinese, as everywhere else
+		onError: function (e) { S.fxError = String(e && e.stack ? e.stack : e); } }) : null;
+	S.shown = null;
+	// A tap while a move is being shown skips to its end. What only looks at something (a card, a pile, the record,
+	// the menu) then still opens, on the table as it now is; nothing that plays a card or ends the turn does.
+	main.addEventListener("click", function (ev) {
+		if (!S.fx || !S.fx.busy()) return;
+		ev.stopPropagation(); ev.preventDefault();
+		const sel = lookSelector(ev.target);
+		S.fx.skip();
+		const el = sel && !document.querySelector(".sheet-wrap:not(.out)") ? main.querySelector(sel) : null;
+		if (el && !el.disabled) el.click();
+	}, true);
 	els.inspect = h("div", { class: "inspect" }, h("p", { class: "muted", text: "把鼠标移到卡上，或点一张卡，这里会显示它的文字。" }));
 	main.appendChild(h("aside", { class: "b-side b-side-r" }, h("h2", { text: "卡牌" }), els.inspect));
 	main.appendChild(h("div", { class: "rotate-note" }, h("b", { text: "请把手机竖过来" }), h("span", { text: "横着拿屏幕太矮，摆不下牌桌。" })));
@@ -107,13 +149,8 @@ App.views.battle = function () {
 // Card sizes on the table are computed here and handed to the stylesheet as pixel values, so the table fits any
 // screen exactly and does not depend on how a browser resolves percentage heights.
 const RATIO = 63 / 88;
-function layout() {
-	const els = S.els;
-	if (!els || !els.board) return;
-	const H = els.board.clientHeight, W = els.board.clientWidth;
-	if (!H || !W) return;
-	const fixed = els.top.offsetHeight + els.mid.offsetHeight + els.bar.offsetHeight;
-	const safeB = parseFloat(getComputedStyle(els.handwrap).paddingBottom) || 0;
+// W, H: the board; fixed: the height of its three bars together; safeB: what the bottom edge of the screen keeps free
+function sizes(W, H, fixed, safeB) {
 	const pads = 10 + 12 + 12 + 10 + 20;                       // vertical padding of the five card rows
 	const avail = Math.max(200, H - fixed - safeB - pads);
 	const unit = avail / (1 + 1.65 + 1.65 + 1 + 1.45);
@@ -125,6 +162,16 @@ function layout() {
 	if (ha * RATIO > maxActiveW) ha = maxActiveW / RATIO;
 	ha = Math.min(ha, 330); hb = Math.min(hb, 200);
 	hh = Math.min(avail - 2 * ha - 2 * hb, 230, hh * 1.25);   // the hand takes what the table leaves, within reason
+	return { ha: ha, hb: hb, hh: hh };
+}
+function layout() {
+	const els = S.els;
+	if (!els || !els.board) return;
+	paintMat();
+	const H = els.board.clientHeight, W = els.board.clientWidth;
+	if (!H || !W) return;
+	const z = sizes(W, H, els.top.offsetHeight + els.mid.offsetHeight + els.bar.offsetHeight, parseFloat(getComputedStyle(els.handwrap).paddingBottom) || 0);
+	const ha = z.ha, hb = z.hb, hh = z.hh;
 	const st = els.board.style;
 	st.setProperty("--ha", Math.floor(ha) + "px");
 	st.setProperty("--hb", Math.floor(hb) + "px");
@@ -133,8 +180,66 @@ function layout() {
 	st.setProperty("--fb", Math.max(8, Math.min(13, hb * RATIO * 0.15)).toFixed(1) + "px");
 	st.setProperty("--fh", Math.max(8, Math.min(16, hh * RATIO * 0.105)).toFixed(1) + "px");
 }
+// The background under the whole battle screen: the one chosen for the deck the player is using, otherwise the one
+// for every match (mat.js draws it). It is drawn again only when it, its settings or the size of the screen change.
+function paintMat() {
+	const els = S.els;
+	if (!els || !els.mat || !App.mat || !S.match) return;
+	const main = els.mat.parentNode;
+	const W = main.clientWidth, H = main.clientHeight;
+	if (!W || !H) return;
+	const id = core.matOf(S.match.opts.playerDeck).id;
+	const key = id + " " + W + "x" + H + " " + JSON.stringify(core.matAdj(id));
+	if (els.matKey === key) return;
+	els.matKey = key;
+	main.classList.toggle("has-mat", App.mat.paint(els.mat, id, W, H).shown);
+}
+App.matChanged = function () { if (S.mounted) paintMat(); };
+// A drawing of where things stand on a battle screen of the given size, for the screen that adjusts a background:
+// the bars, the two fields, the hand. It uses the same sizes as the real table.
+App.tableSketch = function (W, H) {
+	const box = h("div", { class: "sk", "aria-hidden": "true" });
+	const put = function (cls, x, y, w, hh) { box.appendChild(h("i", { class: cls, style: { left: x.toFixed(1) + "px", top: y.toFixed(1) + "px", width: Math.max(0, w).toFixed(1) + "px", height: Math.max(0, hh).toFixed(1) + "px" } })); };
+	const edge = function (side) {                               // what the screen keeps free at its top / bottom edge
+		const probe = h("div", { style: "position:fixed;left:0;top:0;width:0;visibility:hidden;height:env(safe-area-inset-" + side + ", 0px)" });
+		document.body.appendChild(probe);
+		const v = probe.offsetHeight || 0;
+		probe.remove();
+		return v;
+	};
+	const wide = W >= 1000 && H >= 560, top = edge("top"), bottom = edge("bottom");
+	let bx = 0, bw = W;
+	if (wide) {                                                  // record on the left, card text on the right, the table between them
+		const room = W - 640;
+		bw = Math.min(980, room); bx = 300 + (room - bw) / 2;
+		put("sk-bar", 0, 0, 300, H); put("sk-bar", W - 340, 0, 340, H);
+	}
+	const z = sizes(bw, H - top, 47 + 32 + 47, bottom), gap = wide ? 10 : 6;
+	const row = function (y, n, hh) {
+		const w = hh * RATIO, x0 = bx + (bw - n * w - (n - 1) * gap) / 2;
+		for (let i = 0; i < n; i++) put("sk-slot", x0 + i * (w + gap), y, w, hh);
+	};
+	let y = top;
+	if (top) put("sk-bar", bx, 0, bw, top);
+	put("sk-bar", bx, y, bw, 47); y += 47;
+	row(y + 5, 5, z.hb); y += z.hb + 10;
+	row(y + 6, 1, z.ha);
+	const aw = z.ha * RATIO, sw = z.hb * RATIO;
+	put("sk-slot", bx + bw / 2 + aw / 2 + (bw / 2 - aw / 2 - sw) / 2, y + 6 + (z.ha - z.hb) / 2, sw, z.hb);     // the Stadium, beside the opponent's Active Pokémon
+	y += z.ha + 12;
+	put("sk-bar", bx, y, bw, 32); y += 32;
+	row(y + 6, 1, z.ha); y += z.ha + 12;
+	row(y + 5, 5, z.hb); y += z.hb + 10;
+	put("sk-bar", bx, y, bw, 47); y += 47;
+	put("sk-hand", bx, y, bw, H - y);
+	const hh = Math.min(z.hh, H - y - bottom - 18), hw = hh * RATIO;       // the hand starts at the left and takes what fits
+	for (let x = bx + 10; hh > 0 && x + hw <= bx + bw - 4; x += hw + 6) put("sk-slot", x, y + 10, hw, hh);
+	return box;
+};
 let layoutTimer = 0;
-function onResize() { clearTimeout(layoutTimer); layoutTimer = setTimeout(layout, 80); }
+// a table that changes its size ends whatever is moving on it (also what began before the new sizes were worked out)
+function onResize() { fxStop(); clearTimeout(layoutTimer); layoutTimer = setTimeout(function () { fxStop(); layout(); }, 80); }
+document.addEventListener("visibilitychange", function () { if (document.hidden) fxStop(); });
 window.addEventListener("resize", onResize);
 window.addEventListener("orientationchange", onResize);
 
@@ -148,25 +253,107 @@ function drive() {
 	try { p = m.pending(); } catch (e) { m.error = e; p = { type: "error" }; }
 	S.pend = p;
 	S.legal = p.type === "main" ? m.legal() : [];
-	paint();
+	// what happened is shown first (fx.js); a choice, the end of the game or the opponent's next move wait for that
+	if (!animate(m, p)) { paint(); proceed(m, p, false); }
+}
+function proceed(m, p, told) {
+	if (S.match !== m || !S.mounted) return;
 	if (m.error) { showBroken(); return; }
 	if (p.type === "over") { finish(); return; }
 	if (p.type === "prompt") { showPrompt(p.prompt); return; }
 	closePrompt();
+	tick();
 	if (p.type === "main") {
 		const turn = m.gsm.game_state.turn_number;
 		if (S.lastTurnToast !== turn) {
 			S.lastTurnToast = turn;
-			App.toast("轮到你了 · 第 " + turn + " 回合", 1400, "act");
+			if (!told) App.toast("轮到你了 · 第 " + turn + " 回合", 1400, "act");
 			if (core.prefs().vibrate && navigator.vibrate) { try { navigator.vibrate(60); } catch (e) { /* ignore */ } }
 		}
 		return;
 	}
 	scheduleAI();
 }
+// ------------------------------------------------------------------ animations
+function fxOn() { return !!(S.fx && App.animOn()); }
+// where a tap landed, if it is on something that only looks: how to find the same thing again once the table is redrawn
+function lookSelector(t) {
+	if (!t || !t.closest) return "";
+	const slot = t.closest("[data-slot]");
+	if (slot) return slot.classList.contains("can-target") ? "" : '[data-slot="' + slot.dataset.slot + '"]';
+	const card = t.closest(".hand-card[data-card]");
+	if (card) return '.hand-card[data-card="' + card.dataset.card + '"]';
+	if (t.closest(".stadium")) return ".stadium";
+	const pile = t.closest(".count-btn[data-fx]");
+	if (pile) return '.count-btn[data-fx="' + pile.dataset.fx + '"]';
+	if (t.closest(".lastlog")) return ".lastlog";
+	if (t.closest(".b-top > .btn-icon")) return ".b-top > .btn-icon";
+	if (t.closest(".bar-btns .only-narrow")) return ".bar-btns .only-narrow";
+	return "";
+}
+// for the tests: is something being shown, did the animation code trip
+App.fxState = function () { return { on: fxOn(), busy: !!(S.fx && S.fx.busy()), active: !!(S.fx && S.fx.active()), error: S.fxError || "" }; };
+function fxStop() { if (S.fx && !S.fx.skip()) S.fx.clear(); }
+App.fxSkip = function () { if (!S.fx || !S.fx.busy()) return false; S.fx.skip(); return true; };
+// the player touched something: what is still moving is put where it belongs, then the table is drawn afresh
+function repaint() { fxStop(); paint(); }
+function fxSpeed() { return [1.45, 1, 0.6][core.prefs().aiSpeed] || 1; }
+function fxCard(card, size) {
+	let print = card.print;
+	if (!print && S.match) print = core.skinsFor(S.match.opts.aiDeck, card.uid, 4)[0] || null;
+	return App.cardEl({ uid: card.uid, print: print, id: card.id }, { size: size === "show" ? "m" : "s", key: "fx" });
+}
+function fxChip(kind, card) {
+	const c = core.card(card.uid);
+	if (kind === "tool") return h("div", { class: "fx-en fx-en-tool" }, h("i", { class: "mk mk-tool", text: "具" }));
+	const basic = c && c.card_type === "Basic Energy";
+	return h("div", { class: "fx-en" }, basic ? App.energy(String(c.energy_provides || "C").charAt(0)) : h("span", { class: "en en-sp", text: "特" }));
+}
+const SHOW_ZH = { stadium: "竞技场", tool: "宝可梦道具", pokemon: "放到备战区", evolve: "进化", energy: "附着能量" };
+function fxText(key, b) {
+	switch (key) {
+		case "show": { const c = core.card(b.card.uid); return "对手 · " + (SHOW_ZH[b.tag] || (c && App.KIND_ZH[c.card_type]) || "使用"); }
+		case "ability": return "特性 · " + b.name;
+		case "stadiumUse": return "竞技场" + (b.name ? " · " + b.name : "");
+		case "attack": return b.name;
+		case "ko": return "昏厥";
+		case "retreat": return "撤退";
+		case "survive": return (b.name ? b.name + " · " : "") + "没有昏厥";
+		case "coin": return "投硬币";
+		case "heads": return "正";
+		case "tails": return "反";
+		case "status": return App.STATUS_FULL[b] || App.STATUS_ZH[b] || String(b);
+		case "discard": return "对手弃掉";
+		case "reveal": return "对手拿到手牌";
+		case "banner": return b.who === HUMAN ? "你的回合 · 第 " + b.turn + " 回合" : "对手的回合";
+	}
+	return "";
+}
+// Plans and starts the animation of what has changed since the table was last painted. Returns false when there is
+// nothing to show (the caller paints and goes on), otherwise true: the game goes on from here when it may.
+function animate(m, p) {
+	if (!fxOn() || !S.shown || m.error || m.replaying || document.hidden) return false;
+	let plan = null;
+	try {
+		const next = window.PTCGFx.lite(m.snapshot(), HUMAN);
+		const recs = m.log.filter(function (r) { return r.n > S.shownN; });
+		plan = window.PTCGFx.plan(S.shown, next, recs, { me: HUMAN, actor: S.actor });
+	} catch (e) { S.fxError = String(e && e.stack ? e.stack : e); plan = null; }
+	if (!plan || plan.empty) return false;
+	// What the opponent did is watched to the end before the opponent goes on, and until the table is right before
+	// the player may act. The player's own moves hold nothing up: the table is right at once and the rest plays on
+	// top of it - except an attack or an ability, whose outcome is shown before a choice or the result comes up.
+	let wait = "apply";
+	if (p.type === "ai") wait = "all";
+	else if (S.actor === HUMAN && (p.type === "main" || (p.type === "prompt" && !plan.pre.length))) wait = "none";
+	const told = plan.post.some(function (b) { return b.t === "banner" && b.who === HUMAN; });      // the table itself says that it is the player's turn
+	S.fx.play(plan, { paint: paint, done: function () { proceed(m, p, told); }, wait: wait });
+	return true;
+}
 function scheduleAI(fast) {
 	if (S.aiTimer || !S.match) return;
-	const delay = fast ? 0 : [1050, 620, 200][core.prefs().aiSpeed] || 620;
+	// with animations on, showing each move is the pause; without, the pause is all there is to see it by
+	const delay = fast ? 0 : (fxOn() ? [200, 120, 50] : [1050, 620, 200])[core.prefs().aiSpeed] || (fxOn() ? 120 : 620);
 	S.aiTimer = setTimeout(function () {
 		S.aiTimer = 0;
 		const m = S.match;
@@ -176,6 +363,7 @@ function scheduleAI(fast) {
 		try { ok = m.stepAI(); } catch (e) { m.error = e; }
 		if (!ok && !m.error && !m.over) { S.stall++; if (S.stall > 4) { showStuck(); return; } } else S.stall = 0;
 		const quiet = m.log.length === before;
+		S.actor = AI;
 		const p = m.error ? { type: "error" } : m.pending();
 		if (quiet && p.type === "ai" && !m.error) { S.pend = p; scheduleAI(true); return; }       // nothing visible happened: don't make the player wait
 		drive();
@@ -185,7 +373,7 @@ function showStuck() {
 	const m = S.match;
 	App.sheet({ title: "对手卡住了", closable: false, modal: true, body: h("p", { class: "confirm-text", text: "电脑对手在这一步没法继续。可以强制结束它的回合接着打，或者直接结束这一局（不记入战绩）。" }),
 		buttons: [
-			{ label: "结束这一局", kind: "plain", onClick: function (s) { s.close(); App.dropSavedMatch(); App.go(""); } },
+			{ label: "结束这一局", kind: "plain", onClick: function (s) { s.close(); abandon(); } },
 			{ label: "强制结束对手回合", kind: "primary", grow: true, onClick: function (s) {
 				s.close(); S.stall = 0;
 				try { m.bridge._reset_effect_interaction(); m.clearPrompt(); m.gsm.end_turn(AI); } catch (e) { m.error = e; }
@@ -198,7 +386,12 @@ function showBroken() {
 	const msg = String(m.error && m.error.message ? m.error.message : m.error || "");
 	stopAI(); closePrompt();
 	App.sheet({ title: "这一局出错了", closable: false, modal: true, body: [h("p", { class: "confirm-text", text: "规则引擎在处理这一步时出了错，这一局没法继续，不会记入战绩。" }), h("p", { class: "muted small mono", text: msg.slice(0, 300) })],
-		buttons: [{ label: "回首页", kind: "primary", grow: true, onClick: function (s) { s.close(); App.dropSavedMatch(); App.go(""); } }] });
+		buttons: [{ label: "回首页", kind: "primary", grow: true, onClick: function (s) { s.close(); abandon(); } }] });
+}
+// the match on the table is given up for good (it cannot go on)
+function abandon() {
+	if (isTutor()) { endMatch(); App.tutor.drop(); } else App.dropSavedMatch();
+	App.go("");
 }
 function finish() {
 	const m = S.match;
@@ -206,6 +399,7 @@ function finish() {
 	if (S.overShown) return;
 	S.overShown = true;
 	const res = m.result();
+	if (isTutor(m)) { tick(); App.tutor.over(m, res); return; }           // the lesson: no record, no colour
 	const st = m.gsm.game_state;
 	const level = m.level;
 	const before = core.progress(m.opts.playerDeck);
@@ -236,6 +430,7 @@ function paint() {
 	if (!m || !els) return;
 	const snap = m.snapshot();
 	S.snap = snap;
+	if (window.PTCGFx) { S.shown = window.PTCGFx.lite(snap, HUMAN); S.shownN = m.logCount || 0; }
 	const me = snap.players[HUMAN], opp = snap.players[AI];
 	const myTurn = S.pend && S.pend.type === "main";
 
@@ -244,18 +439,18 @@ function paint() {
 	els.top.appendChild(h("button", { type: "button", class: "btn-icon", "aria-label": "菜单", onclick: openMenu }, icon("menu")));
 	els.top.appendChild(h("div", { class: "who" }, h("b", null, "对手 · ", App.levelChip(snap.level)), h("span", { text: snap.deckNames[AI] })));
 	els.top.appendChild(h("div", { class: "counts" },
-		h("span", { class: "count", title: "对手手牌" }, App.cardBack("xs"), String(opp.handCount)),
-		h("span", { class: "count", title: "对手牌库" }, h("i", { class: "pile" }), String(opp.deckCount)),
-		h("button", { type: "button", class: "count count-btn", title: "对手弃牌区", onclick: function () { showPile("对手的弃牌区", opp.discard); } }, h("i", { class: "pile pile-d" }), String(opp.discard.length)),
+		h("span", { class: "count", title: "对手手牌", "data-fx": "oppHand" }, App.cardBack("xs"), String(opp.handCount)),
+		h("span", { class: "count", title: "对手牌库", "data-fx": "oppDeck" }, h("i", { class: "pile" }), String(opp.deckCount)),
+		h("button", { type: "button", class: "count count-btn", title: "对手弃牌区", "data-fx": "oppDiscard", onclick: function () { showPile("对手的弃牌区", opp.discard); } }, h("i", { class: "pile pile-d" }), String(opp.discard.length)),
 		opp.lost.length ? h("button", { type: "button", class: "count count-btn", onclick: function () { showPile("对手的放逐区", opp.lost); } }, h("i", { class: "pile pile-l" }), String(opp.lost.length)) : null));
-	els.top.appendChild(prizes(opp, "对手的奖赏卡"));
+	els.top.appendChild(prizes(opp, "对手的奖赏卡", "oppPrizes"));
 
 	// table
 	const targets = S.target ? new Set(S.target.acts.map((a) => a.slotKey)) : null;
-	fillBench(els.oppBench, opp, null);
+	fillBench(els.oppBench, opp, null, AI);
 	fillActive(els.oppActive, opp, snap, null, true);
 	fillActive(els.myActive, me, snap, targets, false);
-	fillBench(els.myBench, me, targets);
+	fillBench(els.myBench, me, targets, HUMAN);
 
 	// middle strip
 	clear(els.mid);
@@ -270,23 +465,24 @@ function paint() {
 
 	// my bar
 	clear(els.bar);
-	els.bar.appendChild(prizes(me, "我的奖赏卡"));
+	els.bar.appendChild(prizes(me, "我的奖赏卡", "myPrizes"));
 	els.bar.appendChild(h("div", { class: "counts" },
-		h("span", { class: "count", title: "我的牌库" }, h("i", { class: "pile" }), String(me.deckCount)),
-		h("button", { type: "button", class: "count count-btn", title: "我的弃牌区", onclick: function () { showPile("我的弃牌区", me.discard); } }, h("i", { class: "pile pile-d" }), String(me.discard.length)),
+		h("span", { class: "count", title: "我的牌库", "data-fx": "myDeck" }, h("i", { class: "pile" }), String(me.deckCount)),
+		h("button", { type: "button", class: "count count-btn", title: "我的弃牌区", "data-fx": "myDiscard", onclick: function () { showPile("我的弃牌区", me.discard); } }, h("i", { class: "pile pile-d" }), String(me.discard.length)),
 		me.lost.length ? h("button", { type: "button", class: "count count-btn", onclick: function () { showPile("我的放逐区", me.lost); } }, h("i", { class: "pile pile-l" }), String(me.lost.length)) : null));
 	const canAttack = myTurn && S.legal.some((a) => a.kind === "attack" || a.kind === "granted_attack");
 	els.bar.appendChild(h("div", { class: "bar-btns" },
 		h("button", { type: "button", class: "btn btn-ghost btn-sm only-narrow", "aria-label": "对战记录", onclick: showLog }, icon("log")),
-		h("button", { type: "button", class: "btn btn-sm " + (canAttack ? "btn-attack" : "btn-plain"), disabled: myTurn && me.active ? null : true, onclick: function () { if (S.snap.players[HUMAN].active) showSlot(S.snap.players[HUMAN].active, true); } }, "招式"),
+		h("button", { type: "button", class: "btn btn-sm " + (canAttack ? "btn-attack" : "btn-plain"), "data-act": "attacks", disabled: myTurn && me.active ? null : true, onclick: function () { if (S.snap.players[HUMAN].active) showSlot(S.snap.players[HUMAN].active, true); } }, "招式"),
 		h("button", { type: "button", class: "btn btn-sm btn-end", disabled: myTurn ? null : true, onclick: endTurn }, "结束回合")));
 
 	paintHand(me, myTurn);
 	paintSel(myTurn);
 	paintLog();
+	tick();
 }
-function prizes(p, label) {
-	const box = h("div", { class: "prizes", title: label, "aria-label": label + "：还剩 " + p.prizeCount + " 张" });
+function prizes(p, label, fx) {
+	const box = h("div", { class: "prizes", title: label, "aria-label": label + "：还剩 " + p.prizeCount + " 张", "data-fx": fx });
 	for (let i = 0; i < p.prizes.length; i++) box.appendChild(h("i", { class: p.prizes[i] ? "on" : "" }));
 	box.appendChild(h("b", { text: String(p.prizeCount) }));
 	return box;
@@ -296,7 +492,7 @@ function energyLetters(sv) {
 }
 function slotEl(sv, big, targets) {
 	const isTarget = targets && targets.has(sv.key);
-	const el = h("button", { type: "button", class: "slot" + (big ? " slot-a" : " slot-b") + (isTarget ? " can-target" : "") + (targets && !isTarget ? " dim" : "") + (sv.hp <= 0 ? " ko" : ""), onclick: function () { tapSlot(sv); } });
+	const el = h("button", { type: "button", class: "slot" + (big ? " slot-a" : " slot-b") + (isTarget ? " can-target" : "") + (targets && !isTarget ? " dim" : "") + (sv.hp <= 0 ? " ko" : ""), "data-slot": String(sv.key), onclick: function () { tapSlot(sv); } });
 	el.addEventListener("mouseenter", function () { inspect(sv.top); });
 	el.appendChild(App.cardEl(sv.top, { size: big ? "a" : "b", key: "board" }));
 	const ratio = sv.maxHp > 0 ? Math.max(0, Math.min(1, sv.hp / sv.maxHp)) : 0;
@@ -315,10 +511,11 @@ function slotEl(sv, big, targets) {
 	if (marks.firstChild) el.appendChild(marks);
 	return el;
 }
-function fillBench(box, p, targets) {
+// every spot of the table carries its name (data-cell), so the animations know where a Pokémon that is about to come will stand
+function fillBench(box, p, targets, who) {
 	clear(box);
-	for (const sv of p.bench) box.appendChild(slotEl(sv, false, targets));
-	for (let i = p.bench.length; i < 5; i++) box.appendChild(h("span", { class: "slot slot-b slot-empty" }));
+	p.bench.forEach(function (sv, i) { const el = slotEl(sv, false, targets); el.dataset.cell = who + ":" + i; box.appendChild(el); });
+	for (let i = p.bench.length; i < 5; i++) box.appendChild(h("span", { class: "slot slot-b slot-empty", "data-cell": who + ":" + i }));
 }
 function fillActive(box, p, snap, targets, isOpp) {
 	clear(box);
@@ -327,15 +524,16 @@ function fillActive(box, p, snap, targets, isOpp) {
 	if (isOpp) {
 		side.appendChild(h("span", { class: "zone-label", text: "竞技场" }));
 		if (stad) {
-			const b = h("button", { type: "button", class: "stadium", onclick: function () { showStadium(stad); } }, App.cardEl(stad, { size: "b", key: "board" }));
+			const b = h("button", { type: "button", class: "stadium", "data-fx": "stadium", onclick: function () { showStadium(stad); } }, App.cardEl(stad, { size: "b", key: "board" }));
 			b.addEventListener("mouseenter", function () { inspect(stad); });
 			if (S.legal.some((a) => a.kind === "use_stadium_effect")) b.classList.add("can-use");
 			side.appendChild(b);
-		} else side.appendChild(h("span", { class: "slot slot-b slot-empty" }));
+		} else side.appendChild(h("span", { class: "slot slot-b slot-empty", "data-fx": "stadium" }));
 	}
 	box.appendChild(h("div", { class: "b-aside b-aside-pad" }));
-	if (p.active) box.appendChild(slotEl(p.active, true, targets));
-	else box.appendChild(h("span", { class: "slot slot-a slot-empty" }, h("small", { text: "战斗场" })));
+	const cell = (isOpp ? AI : HUMAN) + ":a";
+	if (p.active) { const el = slotEl(p.active, true, targets); el.dataset.cell = cell; box.appendChild(el); }
+	else box.appendChild(h("span", { class: "slot slot-a slot-empty", "data-cell": cell }, h("small", { text: "战斗场" })));
 	box.appendChild(side);
 }
 const HAND_ORDER = { Pokemon: 0, Supporter: 1, Item: 2, Tool: 3, Stadium: 4, "Special Energy": 5, "Basic Energy": 6 };
@@ -351,7 +549,7 @@ function paintHand(me, myTurn) {
 	if (!cards.length) els.hand.appendChild(h("p", { class: "muted hand-empty", text: "没有手牌" }));
 	const usable = new Set(S.legal.filter((a) => a.cardId != null && a.kind !== "use_stadium_effect").map((a) => a.cardId));
 	for (const cv of cards) {
-		const b = h("button", { type: "button", class: "hand-card" + (usable.has(cv.id) ? " playable" : "") + (S.sel && S.sel.id === cv.id ? " sel" : "") + (S.fresh.has(cv.id) ? " fresh" : ""), onclick: function () { tapHand(cv); } }, App.cardEl(cv, { size: "h", key: "hand" }));
+		const b = h("button", { type: "button", class: "hand-card" + (usable.has(cv.id) ? " playable" : "") + (S.sel && S.sel.id === cv.id ? " sel" : "") + (S.fresh.has(cv.id) ? " fresh" : ""), "data-card": String(cv.id), onclick: function () { tapHand(cv); } }, App.cardEl(cv, { size: "h", key: "hand" }));
 		b.addEventListener("mouseenter", function () { inspect(cv); });
 		els.hand.appendChild(b);
 	}
@@ -376,10 +574,10 @@ function paintSel(myTurn) {
 	bar.appendChild(text);
 	for (const a of direct) {
 		const label = a.kind === "play_basic_to_bench" ? "放到备战区" : (a.kind === "play_stadium" ? "放出竞技场" : "使用");
-		bar.appendChild(h("button", { type: "button", class: "btn btn-primary btn-sm", onclick: function () { doAct(a); } }, label));
+		bar.appendChild(h("button", { type: "button", class: "btn btn-primary btn-sm", "data-act": a.kind, onclick: function () { doAct(a); } }, label));
 	}
 	bar.appendChild(h("button", { type: "button", class: "btn btn-plain btn-sm", onclick: function () { App.showCard(cv); } }, "详情"));
-	bar.appendChild(h("button", { type: "button", class: "btn-icon", "aria-label": "取消选择", onclick: function () { S.sel = null; S.target = null; paint(); } }, icon("close")));
+	bar.appendChild(h("button", { type: "button", class: "btn-icon", "aria-label": "取消选择", onclick: function () { S.sel = null; S.target = null; repaint(); } }, icon("close")));
 }
 function paintLog() {
 	const m = S.match, box = S.els.log;
@@ -393,7 +591,7 @@ function paintLog() {
 	if (m.log.length > S.logSeen) {
 		for (let i = m.log.length - 1; i >= S.logSeen; i--) {
 			const r = m.log[i];
-			if (r.player === AI && r.uid && ["play_trainer", "play_stadium", "play_tool", "evolve", "play_pokemon"].indexOf(r.kind) >= 0) { spotlight(r); break; }
+			if (r.player === AI && r.uid && ["play_trainer", "play_stadium", "play_tool", "evolve", "play_pokemon"].indexOf(r.kind) >= 0) { if (!fxOn()) spotlight(r); break; }
 		}
 		S.logSeen = m.log.length;
 	}
@@ -431,18 +629,18 @@ function inspect(view) {
 // ------------------------------------------------------------------ the player's moves
 function tapHand(cv) {
 	inspect(cv);
-	if (S.sel && S.sel.id === cv.id) { S.sel = null; S.target = null; paint(); return; }
+	if (S.sel && S.sel.id === cv.id) { S.sel = null; S.target = null; repaint(); return; }
 	S.sel = { id: cv.id, view: cv };
 	const withSlot = S.legal.filter((a) => a.cardId === cv.id && a.slot && a.kind !== "use_stadium_effect");
 	S.target = withSlot.length ? { acts: withSlot } : null;
-	paint();
+	repaint();
 }
 function tapSlot(sv) {
 	inspect(sv.top);
 	if (S.target) {
 		const a = S.target.acts.find((x) => x.slotKey === sv.key);
 		if (a) { doAct(a); return; }
-		S.sel = null; S.target = null; paint();
+		S.sel = null; S.target = null; repaint();
 		return;
 	}
 	showSlot(sv, false);
@@ -452,12 +650,13 @@ function doAct(a) {
 	if (!m) return;
 	S.sel = null; S.target = null;
 	S.fresh.clear();                       // the "new" marks have done their job once the player moves on
+	S.actor = HUMAN;
 	const ok = m.act(a);
 	if (!ok && !m.error) {
 		const f = m.takeFailure();
 		App.toast(f && f.reason ? "没有成功：" + zh(f.reason) : "这一步现在做不了", 2600, "bad");
 	} else m.takeFailure();
-	core.saveCurrent(m);
+	keep(m);
 	drive();
 }
 function endTurn() {
@@ -472,17 +671,21 @@ function endTurn() {
 	doAct(a);
 }
 function openMenu() {
-	const m = S.match;
-	const s = App.sheet({ title: "对局", sub: App.deckName(m.opts.playerDeck) + "  对  " + App.deckName(m.opts.aiDeck), body: h("div", { class: "menu" },
+	const m = S.match, lesson = isTutor(m);
+	const s = App.sheet({ title: lesson ? "新手教学" : "对局", sub: App.deckName(m.opts.playerDeck) + "  对  " + App.deckName(m.opts.aiDeck), body: h("div", { class: "menu" },
 		h("button", { type: "button", class: "btn btn-plain", onclick: function () { s.close(); showLog(); } }, icon("log"), "对战记录"),
-		h("button", { type: "button", class: "btn btn-plain", onclick: function () { s.close(); App.go(""); } }, icon("home"), "暂时离开（可以回来接着打）"),
+		App.rules ? h("button", { type: "button", class: "btn btn-plain", "data-act": "rules", onclick: function () { s.close(); App.rules(); } }, icon("book"), "规则速查") : null,
+		h("button", { type: "button", class: "btn btn-plain", onclick: function () { s.close(); App.go(""); } }, icon("home"), lesson ? "暂时离开（教学进度会留着）" : "暂时离开（可以回来接着打）"),
 		h("button", { type: "button", class: "btn btn-plain", onclick: function () {
-			const p = core.prefs(); core.setPrefs({ images: !p.images }); App.dropImages(); s.close(); paint(); App.toast(p.images ? "已关掉卡图" : "已打开卡图");
+			const p = core.prefs(); core.setPrefs({ images: !p.images }); App.dropImages(); s.close(); repaint(); App.toast(p.images ? "已关掉卡图" : "已打开卡图");
 		} }, icon("eye"), core.prefs().images ? "关掉卡图（只看文字）" : "打开卡图"),
-		h("button", { type: "button", class: "btn btn-danger", onclick: function () {
-			s.close();
-			App.confirm("认输并结束这一局？会记为一场失败。", "认输", true).then(function (ok) { if (!ok || S.match !== m) return; m.conceded = true; m.concede(); drive(); });
-		} }, icon("flag"), "认输")) });
+		App.matPicker ? h("button", { type: "button", class: "btn btn-plain", onclick: function () { s.close(); App.matPicker({ deck: m.opts.playerDeck }); } }, icon("image"), "换牌桌背景") : null,
+		App.lookPicker ? h("button", { type: "button", class: "btn btn-plain", "data-act": "look", onclick: function () { s.close(); App.lookPicker(); } }, icon("drop"), "换配色") : null,
+		lesson ? h("button", { type: "button", class: "btn btn-danger", "data-act": "quit-lesson", onclick: function () { s.close(); App.tutor.quit(); } }, icon("flag"), "退出教学")
+			: h("button", { type: "button", class: "btn btn-danger", onclick: function () {
+				s.close();
+				App.confirm("认输并结束这一局？会记为一场失败。", "认输", true).then(function (ok) { if (!ok || S.match !== m) return; m.conceded = true; m.concede(); drive(); });
+			} }, icon("flag"), "认输")) });
 }
 
 // ------------------------------------------------------------------ looking at things
@@ -501,7 +704,7 @@ function showLog() {
 }
 function showStadium(stad) {
 	const a = S.legal.find((x) => x.kind === "use_stadium_effect");
-	const extra = a ? h("div", { class: "btn-row" }, h("button", { type: "button", class: "btn btn-primary", onclick: function () { sheet.close(); doAct(a); } }, "使用竞技场的效果")) : null;
+	const extra = a ? h("div", { class: "btn-row" }, h("button", { type: "button", class: "btn btn-primary", "data-act": "stadium", onclick: function () { sheet.close(); doAct(a); } }, "使用竞技场的效果")) : null;
 	const sheet = App.showCard(stad, extra);
 }
 function chipsOf(title, views) {
@@ -528,7 +731,7 @@ function showSlot(sv, focusAttacks) {
 			const a = S.legal.find((x) => x.kind === "use_ability" && x.slotKey === sv.key && x.abilityIndex === ab.index);
 			acts.appendChild(h("div", { class: "act" + (a ? "" : " off") },
 				h("div", { class: "act-main" }, h("div", { class: "act-head" }, h("span", { class: "tag tag-ab", text: "特性" }), h("b", { text: ab.name }), ab.source ? h("small", { text: "来自 " + ab.source }) : null), ab.source && ab.text ? h("p", { class: "act-text", text: ab.text }) : null, !a && myTurn && ab.reason ? h("p", { class: "act-why", text: zh(ab.reason) }) : null),
-				a ? h("button", { type: "button", class: "btn btn-primary btn-sm", onclick: function () { run(a); } }, "使用") : null));
+				a ? h("button", { type: "button", class: "btn btn-primary btn-sm", "data-act": "ability:" + ab.index, onclick: function () { run(a); } }, "使用") : null));
 		}
 		if (sv.isActive) {
 			for (const at of m.attackInfo()) {
@@ -539,13 +742,13 @@ function showSlot(sv, focusAttacks) {
 						h("div", { class: "act-head" }, App.cost(at.cost), h("b", { text: at.name }), h("span", { class: "act-dmg", text: dmg || "" })),
 						at.granted && at.text ? h("p", { class: "act-text", text: at.text }) : null,
 						!a && myTurn && at.reason ? h("p", { class: "act-why", text: zh(at.reason) }) : null),
-					a ? h("button", { type: "button", class: "btn btn-attack btn-sm", onclick: function () { run(a); } }, "使用招式") : null));
+					a ? h("button", { type: "button", class: "btn btn-attack btn-sm", "data-act": at.granted ? "granted" : "attack:" + at.index, onclick: function () { run(a); } }, "使用招式") : null));
 			}
 			const r = S.legal.find((x) => x.kind === "retreat");
 			const why = myTurn && !r ? m.retreatWhyNot() : "";
 			acts.appendChild(h("div", { class: "act" + (r ? "" : " off") },
 				h("div", { class: "act-main" }, h("div", { class: "act-head" }, h("b", { text: "撤退" }), sv.retreat ? App.cost("C".repeat(Math.min(sv.retreat, 6)), "sm") : h("small", { text: "不需要能量" })), why ? h("p", { class: "act-why", text: zh(why) }) : null),
-				r ? h("button", { type: "button", class: "btn btn-plain btn-sm", onclick: function () { run(r); } }, "撤退") : null));
+				r ? h("button", { type: "button", class: "btn btn-plain btn-sm", "data-act": "retreat", onclick: function () { run(r); } }, "撤退") : null));
 		}
 	}
 	sheet = App.showCard(sv.top, [state, acts.firstChild ? acts : null]);
@@ -556,6 +759,7 @@ function showSlot(sv, focusAttacks) {
 function answer(p, ans) {
 	const m = S.match;
 	if (!m) return false;
+	S.actor = HUMAN;
 	const ok = m.answer(p, ans);
 	if (!ok) {
 		if (m.error) { drive(); return false; }
@@ -565,7 +769,7 @@ function answer(p, ans) {
 	closePrompt();
 	const f = m.takeFailure();
 	if (f) App.toast("这次没有生效" + (f.reason ? "：" + zh(f.reason) : ""), 3000, "bad");
-	core.saveCurrent(m);
+	keep(m);
 	drive();
 	return true;
 }
@@ -592,7 +796,7 @@ function showPrompt(p) {
 	const ui = PROMPTS[p.kind] ? PROMPTS[p.kind](p) : stepPrompt(p);
 	const sheet = App.sheet({ title: zh(App.zhPrompt(ui.title || p.title)), sub: ui.sub || "", body: ui.body, closable: false, modal: true, peek: true, className: "sheet-prompt" + (ui.tall ? " sheet-tall" : ""), buttons: [] });
 	S.promptSheet = sheet;
-	const refresh = function () { sheet.setButtons(ui.buttons()); };
+	const refresh = function () { sheet.setButtons(ui.buttons()); tick(); };
 	ui.onChange = refresh;
 	refresh();
 }
@@ -604,7 +808,7 @@ function picker(entries, o) {
 	entries.forEach(function (e, i) {
 		const idx = e.index === undefined ? i : e.index;
 		const disabled = idx < 0 || o.locked;
-		const b = h("button", { type: "button", class: tileClass(e) + (idx < 0 ? " off" : ""), disabled: disabled && !o.viewDisabled ? true : null }, entryTile(e));
+		const b = h("button", { type: "button", class: tileClass(e) + (idx < 0 ? " off" : ""), "data-pick": String(idx), disabled: disabled && !o.viewDisabled ? true : null }, entryTile(e));
 		if (idx < 0 && !o.locked) b.appendChild(h("span", { class: "pick-badge", text: "不可选" }));
 		b.addEventListener("click", function () {
 			if (disabled) { if (e.t === "card") App.showCard(e.card); return; }

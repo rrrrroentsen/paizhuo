@@ -66,5 +66,14 @@ same dataset (meta.json, "zh").
 -------------------
 runtime.js (a small stand-in for the Godot built-ins the engine needs), core.js, pilot.js (the general
 play style of the computer opponent), the user interface
-(index.html, app.css, boot.js, ui.js, zh.js, decks.js, battle.js), sw.js and the icons were written for
-this tool and may be used under the same Apache License, Version 2.0.
+(index.html, app.css, boot.js, ui.js, zh.js, decks.js, fx.js - the animations of the table -, mat.js - the
+table backgrounds -, tutor.js - the beginner's tutorial and the rules at a glance -, theme.js - the looks
+(colours) -, battle.js), sw.js and the icons were written for this tool and may be used under the same
+Apache License, Version 2.0.
+The table backgrounds this tool brings along are drawn by mat.js at run time from plain shapes and colours;
+no picture file is part of them and nothing in them is taken from anywhere. Pictures a person adds as a
+background of their own stay on that person's device (in the browser's storage) and are not part of this
+tool.
+The texts and drawings of the tutorial and of the rules sheet (tutor.js) were written and drawn for this
+tool; they are not taken from the official rule book or from any official tutorial. The rules they state
+are the ones the engine of section 1 applies. The tutorial plays two of the "对战学院" decks of section 2.

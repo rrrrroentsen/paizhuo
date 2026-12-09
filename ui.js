@@ -56,6 +56,11 @@ const ICONS = {
 	edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
 	copy: "M9 9h10v11H9zM5 15V4h10",
 	dice: "M5 5h14v14H5zM9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01",
+	image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9.5h.01",
+	book: "M12 6.5C10 5 7.5 4.5 4 4.5v13c3.5 0 6 .5 8 2 2-1.5 4.5-2 8-2v-13c-3.5 0-6 .5-8 2zM12 6.5v13",
+	cap: "M2.5 9.5L12 5l9.5 4.5L12 14zM6.5 11.5V16c1.5 1.4 3.4 2 5.5 2s4-.6 5.5-2v-4.5M21.5 9.5v5",
+	target: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15z",
+	drop: "M12 3.5s6 6.3 6 10.6a6 6 0 0 1-12 0c0-4.3 6-10.6 6-10.6zM9 14.5a3 3 0 0 0 3 3",
 };
 function icon(name, cls) {
 	const s = document.createElementNS(NS, "svg");
@@ -184,6 +189,14 @@ function cardEl(view, opts) {
 }
 function cardBack(size, extra) { return h("div", { class: "card card-" + (size || "s") + " card-back" + (extra ? " " + extra : "") }, h("i")); }
 App.cardEl = cardEl; App.cardBack = cardBack;
+// Animations are on unless the device asks for less motion; a choice made in the settings decides either way.
+// (A browser that cannot animate elements from a script gets none: they would only be pauses.)
+App.animOn = function () {
+	if (typeof document.documentElement.animate !== "function") return false;
+	const v = core.prefs().anim;
+	if (typeof v === "boolean") return v;
+	return !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+};
 
 // full description of a card as elements (used in every detail view)
 function cardText(uid) {
@@ -439,6 +452,9 @@ App.views.home = function () {
 					h("button", { type: "button", class: "btn btn-primary", onclick: function () { App.resumeMatch(); } }, icon("play"), "继续"),
 					h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: function () { App.confirm("放弃这一局？不会记入战绩。", "放弃", true).then(function (ok) { if (ok) { App.dropSavedMatch(); render(); } }); } }, "放弃")))));
 	}
+	const lesson = App.tutorCard && App.tutor ? App.tutor.status() : null;
+	const newHere = !!lesson && !lesson.done && !lesson.skip && !lesson.going && !saved && !core.records().length;
+	if (lesson && (newHere || lesson.going)) body.appendChild(App.tutorCard(newHere ? "first" : "home", render));
 	const all = core.listDecks();
 	const has = (id) => all.some((d) => d.id === Number(id));
 	let me = has(prefs.lastPlayerDeck) ? prefs.lastPlayerDeck : 9900005;
@@ -463,6 +479,13 @@ App.views.home = function () {
 	}
 	start.appendChild(h("div", { class: "field" }, h("span", { class: "field-label", text: "电脑水平" }), levelSel));
 	start.appendChild(h("p", { class: "muted small lv-note" }, h("b", { class: "lv-word lv" + levelNow, text: App.levelInfo(levelNow).word }), App.levelInfo(levelNow).note + (ai !== 0 ? " 对手这副用" + App.pilotLabel(ai) + "。" : "")));
+	// the background the table will wear in this match (the deck's own, or the one for every match)
+	if (App.mat) {
+		const m = core.matOf(me);
+		start.appendChild(h("div", { class: "field" }, h("span", { class: "field-label", text: "牌桌背景" }),
+			h("button", { type: "button", class: "mat-chip", "aria-label": "牌桌背景：" + App.mat.nameOf(m.id), onclick: function () { App.matPicker({ deck: me, onClose: function (why) { if (why !== "all") render(); } }); } },
+				App.mat.thumb(m.id, 28, 28), h("span", { class: "mat-chip-name", text: App.mat.nameOf(m.id) }), m.own ? h("small", { text: "这副卡组单独配的" }) : null, icon("swap"))));
+	}
 	const wonHere = core.progress(me).wins[levelNow - 1] > 0;
 	start.appendChild(h("p", { class: "muted small" }, "用「" + deckName(me) + "」赢下这一档，这副卡组就点亮", App.levelChip(levelNow), wonHere ? "（已经点亮）" : ""));
 	start.appendChild(h("button", { type: "button", class: "btn btn-primary btn-big", onclick: function () {
@@ -470,6 +493,7 @@ App.views.home = function () {
 		if (saved) App.confirm("开新的一局会放弃还没打完的那一局。", "开新局", true).then(function (ok) { if (ok) go(); }); else go();
 	} }, icon("play"), "开始对战"));
 	body.appendChild(start);
+	if (lesson && !newHere && !lesson.going) body.appendChild(App.tutorCard("home", render));
 
 	const recs = core.records().slice(0, 5);
 	const recPanel = h("section", { class: "panel" }, h("div", { class: "panel-row" }, h("h2", { text: "最近的对局" }), recs.length ? h("a", { class: "link", href: "#/records", text: "全部战绩" }) : null));
@@ -537,6 +561,33 @@ App.views.settings = function () {
 		for (const o of options) box.appendChild(h("button", { type: "button", class: "seg-item" + (prefs[key] === o[0] ? " on" : ""), onclick: function () { const p = {}; p[key] = o[0]; core.setPrefs(p); render(); } }, o[1]));
 		return h("div", { class: "row row-stack" }, h("span", { class: "row-text" }, h("b", { text: label }), sub ? h("small", { text: sub }) : null), box);
 	}
+	if (App.tutorCard) body.appendChild(App.tutorCard("settings", render));
+	if (App.look) {
+		const lookRow = h("div", { class: "look-row" });
+		const fillLook = function () {
+			clear(lookRow);
+			const c = core.theme();
+			lookRow.appendChild(App.look.thumb(c.mode, c, 45, 54));
+			lookRow.appendChild(h("span", { class: "row-text" }, h("b", { text: App.look.nameOf(c) }), h("small", { text: "整个工具的底色和文字颜色，对战画面也跟着变。" })));
+			lookRow.appendChild(h("button", { type: "button", class: "btn btn-plain btn-sm", "data-act": "look", onclick: function () { App.lookPicker({ onClose: fillLook }); } }, icon("drop"), "选择"));
+		};
+		fillLook();
+		body.appendChild(h("section", { class: "panel" }, h("h2", { text: "配色" }), lookRow,
+			h("p", { class: "muted small", text: "现成的有浅色、米色、浅灰、深色（原来的样子）、纯黑，也可以跟随手机的浅色 / 深色模式；还可以自己挑一个背景色和一个强调色，文字、面板、边框会自动配成看得清的。" })));
+	}
+	if (App.mat) {
+		const matRow = h("div", { class: "mat-row" });
+		const fillMat = function () {
+			clear(matRow);
+			const id = core.matOf(null).id, size = App.mat.thumbSize(54);
+			matRow.appendChild(App.mat.thumb(id, size[0], size[1]));
+			matRow.appendChild(h("span", { class: "row-text" }, h("b", { text: App.mat.nameOf(id) }), h("small", { text: "每一局都用它，除非那副卡组单独配了一张。" })));
+			matRow.appendChild(h("button", { type: "button", class: "btn btn-plain btn-sm", onclick: function () { App.matPicker({ onClose: fillMat }); } }, icon("image"), "选择"));
+		};
+		fillMat();
+		body.appendChild(h("section", { class: "panel" }, h("h2", { text: "牌桌背景" }), matRow,
+			h("p", { class: "muted small", text: "对战时铺在整个牌桌下面。自带的有按属性配色的和纯色的；也可以上传自己的图片（最多 " + core.MAT_MAX + " 张，只存在这台设备上），能拖动、缩放、旋转，调暗和模糊。每副卡组还可以在卡组页里单独配一张。" })));
+	}
 	const imgPanel = h("section", { class: "panel" }, h("h2", { text: "卡图" }),
 		toggle("显示卡图", "运行时从公开的简体中文卡牌数据集载入（每张约 0.3 MB）。关掉就只显示文字卡面，省流量。", "images", function () { App.dropImages(); }));
 	const urlInput = h("input", { type: "url", class: "input", value: prefs.imgBase, inputmode: "url", autocapitalize: "off", autocorrect: "off", spellcheck: "false", "aria-label": "卡图地址前缀" });
@@ -562,13 +613,16 @@ App.views.settings = function () {
 		}).catch(function () { /* not available */ });
 	}
 
+	const animInput = h("input", { type: "checkbox", class: "switch", checked: App.animOn() ? true : null });
+	animInput.addEventListener("change", function () { core.setPrefs({ anim: animInput.checked }); });
 	body.appendChild(h("section", { class: "panel" }, h("h2", { text: "对战" }),
-		seg("对手出牌速度", "aiSpeed", [[0, "慢"], [1, "正常"], [2, "快"]]),
+		h("label", { class: "row" }, h("span", { class: "row-text" }, h("b", { text: "动画" }), h("small", { text: "对手出的牌先在中间放大亮一下，再飞到它去的位置；攻击、伤害、昏厥、抽牌、拿奖赏卡都有动作。对手回合里点一下牌桌，可以跳过正在播的这一段。" })), animInput),
+		seg("对手出牌和动画的速度", "aiSpeed", [[0, "慢"], [1, "正常"], [2, "快"]]),
 		toggle("结束回合前先确认", "还能用招式却点了「结束回合」时，会多问一句。", "confirmEnd"),
 		toggle("轮到我时震动提示", "仅部分安卓浏览器支持。", "vibrate")));
 
 	const dataPanel = h("section", { class: "panel" }, h("h2", { text: "数据与备份" }),
-		h("p", { class: "muted small", text: "我的卡组、每张卡挑的版本、战绩和点亮的颜色都只存在这台设备的浏览器里" + (core.store.persistent ? "。" : "（当前浏览器不允许保存，关掉页面就会丢）。") + "换手机或清浏览器数据之前，先导出一份备份。" }));
+		h("p", { class: "muted small", text: "我的卡组、每张卡挑的版本、战绩、点亮的颜色和牌桌背景都只存在这台设备的浏览器里" + (core.store.persistent ? "。" : "（当前浏览器不允许保存，关掉页面就会丢）。") + "换手机或清浏览器数据之前，先导出一份备份。" }));
 	dataPanel.appendChild(h("div", { class: "btn-row" },
 		h("button", { type: "button", class: "btn btn-plain", onclick: exportBackup }, "导出备份"),
 		h("button", { type: "button", class: "btn btn-plain", onclick: importBackup }, "导入备份"),
@@ -576,7 +630,7 @@ App.views.settings = function () {
 			App.confirm("熄灭所有卡组已经点亮的颜色？战绩不受影响。这一步不能撤销。", "全部熄灭", true).then(function (ok) { if (ok) { core.clearProgress(); App.toast("已熄灭"); render(); } });
 		} }, "熄灭全部颜色"),
 		h("button", { type: "button", class: "btn btn-ghost", onclick: function () {
-			App.confirm("删除这台设备上的全部数据：我的卡组、挑好的卡面、战绩、点亮的颜色和设置。预组和环境卡组不受影响。", "全部删除", true).then(function (ok) { if (ok) { core.clearAll(); App.dropSavedMatch(); App.toast("已删除"); render(); } });
+			App.confirm("删除这台设备上的全部数据：我的卡组、挑好的卡面、战绩、点亮的颜色、牌桌背景（连同上传的图片）和设置（配色也回到原来的深色）。预组和环境卡组不受影响。", "全部删除", true).then(function (ok) { if (ok) { core.clearAll(); if (App.mat) App.mat.wipe(); if (App.tutor) App.tutor.reset(); if (App.look) App.look.apply(); App.dropSavedMatch(); App.toast("已删除"); render(); } });
 		} }, "清除全部数据")));
 	body.appendChild(dataPanel);
 
@@ -588,43 +642,70 @@ App.views.settings = function () {
 	return main;
 };
 function exportBackup() {
-	const text = JSON.stringify(core.exportBackup());
+	const base = core.exportBackup();
+	const text = JSON.stringify(base);
 	const name = "paizhuo-backup-" + new Date().toISOString().slice(0, 10) + ".json";
-	let file = null;
-	try { file = new File([text], name, { type: "application/json" }); } catch (e) { file = null; }
+	// The pictures the player added as table backgrounds go into the file only: as text they would be megabytes.
+	// The file is made ready before the button can be pressed, because sharing has to start right at the tap.
+	const pics = App.mat && base.mat ? base.mat.imgs.length : 0;
+	let fileText = text, file = null, ready = !pics;
+	const makeFile = function () { try { file = new File([fileText], name, { type: "application/json" }); } catch (e) { file = null; } };
 	const area = h("textarea", { class: "input area", readonly: true, rows: "6" });
 	area.value = text;
-	const s = App.sheet({ title: "导出备份", body: [h("p", { class: "muted", text: "把这份备份存到「文件」或发给自己。导入时选这个文件，或把下面的文字整段粘贴回来。" }), area],
-		buttons: [
+	const buttons = function () {
+		return [
 			{ label: "复制文字", kind: "plain", onClick: function () { area.select(); let ok = false; try { ok = document.execCommand("copy"); } catch (e) { ok = false; } if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { App.toast("已复制"); }, function () { if (ok) App.toast("已复制"); }); else App.toast(ok ? "已复制" : "请手动长按全选复制"); } },
-			{ label: "保存为文件", kind: "primary", grow: true, onClick: function () {
+			{ label: ready ? "保存为文件" : "正在准备文件…", kind: "primary", grow: true, disabled: !ready, onClick: function () {
 				if (file && navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file], title: "牌桌备份" }).catch(function () { /* cancelled */ }); return; }
-				const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+				const url = URL.createObjectURL(new Blob([fileText], { type: "application/json" }));
 				const a = h("a", { href: url, download: name });
 				document.body.appendChild(a); a.click(); a.remove();
 				setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
 			} },
-		] });
+		];
+	};
+	const s = App.sheet({ title: "导出备份", body: [h("p", { class: "muted", text: "把这份备份存到「文件」或发给自己。导入时选这个文件，或把下面的文字整段粘贴回来。" }),
+		pics ? h("p", { class: "muted small backup-pics", text: "你上传的 " + pics + " 张背景图只放在文件里；下面的文字里没有图片，用文字恢复时那几张图要重新上传。" }) : null, area], buttons: buttons() });
+	if (ready) makeFile();
+	else App.mat.backupImages().then(function (map) { fileText = JSON.stringify(Object.assign({}, base, { matImages: map })); }, function () { /* the file then carries no pictures */ })
+		.then(function () { ready = true; makeFile(); if (!s.closed) s.setButtons(buttons()); });
 	return s;
 }
 function importBackup() {
 	const fileInput = h("input", { type: "file", accept: "application/json,.json,text/plain", class: "file" });
 	const area = h("textarea", { class: "input area", rows: "5", placeholder: "或者把备份文字粘贴到这里" });
 	const replace = h("input", { type: "checkbox", class: "switch" });
+	const note = h("p", { class: "muted small", hidden: true });
+	let big = null;                                    // a file with pictures in it is not put into the text box: too long to show
 	fileInput.addEventListener("change", function () {
 		const f = fileInput.files && fileInput.files[0];
 		if (!f) return;
-		if (f.size > 8 * 1024 * 1024) { App.toast("文件太大，不像是备份", 2600, "bad"); return; }
+		if (f.size > 24 * 1024 * 1024) { App.toast("文件太大，不像是备份", 2600, "bad"); return; }
 		const rd = new FileReader();
-		rd.onload = function () { area.value = String(rd.result || ""); };
+		rd.onload = function () {
+			const t = String(rd.result || "");
+			if (t.length > 300000) { big = t; area.value = ""; area.hidden = true; note.hidden = false; note.textContent = "已读入文件「" + f.name + "」（" + (t.length / 1048576).toFixed(1) + " MB，带背景图）。"; }
+			else { big = null; area.hidden = false; note.hidden = true; area.value = t; }
+		};
 		rd.readAsText(f);
 	});
-	App.sheet({ title: "导入备份", body: [fileInput, area, h("label", { class: "row" }, h("span", { class: "row-text" }, h("b", { text: "先清掉现有数据再导入" }), h("small", { text: "不勾：和现有的卡组、战绩合并。" })), replace)],
+	App.sheet({ title: "导入备份", body: [fileInput, note, area, h("label", { class: "row" }, h("span", { class: "row-text" }, h("b", { text: "先清掉现有数据再导入" }), h("small", { text: "不勾：和现有的卡组、战绩合并。" })), replace)],
 		buttons: [{ label: "导入", kind: "primary", grow: true, onClick: function (s) {
 			let obj;
-			try { obj = JSON.parse(area.value); } catch (e) { App.toast("这不是有效的备份文字", 2600, "bad"); return; }
-			try { const r = core.importBackup(obj, replace.checked ? "replace" : "merge"); s.close(); App.toast("已导入 " + r.decks + " 副卡组、" + r.records + " 条战绩", 3000); render(); }
-			catch (e) { App.toast(String(e.message || e), 3000, "bad"); }
+			try { obj = JSON.parse(big == null ? area.value : big); } catch (e) { App.toast("这不是有效的备份文字", 2600, "bad"); return; }
+			const mode = replace.checked ? "replace" : "merge";
+			let r;
+			try { r = core.importBackup(obj, mode); } catch (e) { App.toast(String(e.message || e), 3000, "bad"); return; }
+			if (App.look) App.look.apply();                       // a backup that replaces the settings brings its look along
+			s.close();
+			const tell = function () {
+				const here = new Set(core.mats().imgs.map(function (im) { return im.id; }));
+				const n = obj.matImages && typeof obj.matImages === "object" ? Object.keys(obj.matImages).filter(function (id) { return here.has(id); }).length : 0;
+				App.toast("已导入 " + r.decks + " 副卡组、" + r.records + " 条战绩" + (n ? "、" + n + " 张背景图" : ""), 3000);
+				render();
+			};
+			// the player's background pictures are put back after the rest (they are opened and saved one by one)
+			if (App.mat) App.mat.restoreImages(obj, mode).then(tell, tell); else tell();
 		} }] });
 }
 
@@ -639,7 +720,10 @@ App.start = function (o) {
 	try { storage = window.localStorage; } catch (e) { storage = null; }
 	core = App.core = o.PTCG.create({ GD: o.GD, data: o.data, storage: storage });
 	shown = core.zhText;
+	if (App.initTheme) App.initTheme(core);
 	if (App.initDecks) App.initDecks(core);
+	if (App.initMat) App.initMat(core);
+	if (App.initTutor) App.initTutor(core);
 	if (App.initBattle) App.initBattle(core);
 	const p = core.prefs();
 	if (p.confirmEnd === undefined) core.setPrefs({ confirmEnd: true });

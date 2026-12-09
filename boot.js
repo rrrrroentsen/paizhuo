@@ -1,7 +1,24 @@
 // 牌桌 · boot — loads the engine and data with visible progress, then hands over to the interface.
 (function () {
 	"use strict";
-	var VERSION = "1.1.0";
+	var VERSION = "1.5.0";
+	// The look chosen last time goes on before anything is drawn (theme.js keeps this copy and puts the look on again
+	// when the interface starts). A device that never chose one has no copy and stays as the stylesheet is.
+	try {
+		var look = JSON.parse(window.localStorage.getItem("ptcgtable:v1:look") || "null");
+		if (look && look.v === 1 && look.main) {
+			var lightNow = !!(look.auto && look.light && window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches);
+			var pal = lightNow ? look.light : look.main, rootStyle = document.documentElement.style;
+			for (var name in pal.vars) {
+				if (!Object.prototype.hasOwnProperty.call(pal.vars, name) || !/^--[a-z0-9-]{1,24}$/.test(name)) continue;
+				var value = String(pal.vars[name]);
+				if (/^[#(),.% a-zA-Z0-9-]{1,48}$/.test(value) && !/url|expression|var\(/i.test(value)) rootStyle.setProperty(name, value);      // colours, numbers and shadows only
+			}
+			if (pal.scheme === "light" || pal.scheme === "dark") rootStyle.colorScheme = pal.scheme;
+			var themeColor = document.querySelector('meta[name="theme-color"]');
+			if (themeColor && /^#[0-9a-f]{6}$/.test(String(pal.color))) themeColor.setAttribute("content", pal.color);
+		}
+	} catch (e) { /* the interface puts the look on when it starts */ }
 	var text = document.getElementById("boot-text");
 	var bar = document.getElementById("boot-bar");
 	var errBox = document.getElementById("boot-err");
@@ -13,6 +30,10 @@
 		["ui.js", "载入界面…"],
 		["zh.js", "载入界面…"],
 		["decks.js", "载入界面…"],
+		["fx.js", "载入界面…"],
+		["mat.js", "载入界面…"],
+		["theme.js", "载入界面…"],
+		["tutor.js", "载入界面…"],
 		["battle.js", "载入界面…"]
 	];
 	var dataFiles = ["cards.json", "decks.json", "prints.json", "meta.json"];

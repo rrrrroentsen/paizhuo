@@ -626,6 +626,8 @@ $.instance_id = function (o) {
 	if (id === undefined) { id = ++nextId; idMap.set(o, id); }
 	return id;
 };
+// the id an object already has, or 0: for callers that must not hand out ids themselves (the interface)
+$.peek_instance_id = function (o) { return (o !== null && typeof o === "object" && idMap.get(o)) || 0; };
 $.instance_from_id = function () { return null; };
 
 // random ----------------------------------------------------------------------

@@ -1,10 +1,10 @@
 // 牌桌 · service worker: keeps the app usable offline and remembers card pictures already seen.
 "use strict";
-const VERSION = "1.1.0";
+const VERSION = "1.5.0";
 const SHELL = "ptcgtable-shell-" + VERSION;
 const IMG = "ptcgtable-img";
 const IMG_MAX = 300;                       // pictures kept on the device (about 0.3 MB each)
-const FILES = ["./", "index.html", "app.css", "boot.js", "runtime.js", "engine.js", "pilot.js", "core.js", "ui.js", "zh.js", "decks.js", "battle.js",
+const FILES = ["./", "index.html", "app.css", "boot.js", "runtime.js", "engine.js", "pilot.js", "core.js", "ui.js", "zh.js", "decks.js", "fx.js", "mat.js", "theme.js", "tutor.js", "battle.js",
 	"cards.json", "decks.json", "prints.json", "meta.json", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-180.png"];
 const SCOPE = new URL("./", self.location.href).pathname;
 

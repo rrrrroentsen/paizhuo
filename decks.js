@@ -175,6 +175,19 @@ App.views.deck = function (args) {
 			h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: function () { core.resetSkins(id); App.dropImages(); App.toast("已恢复默认卡面"); App.render(); } }, "恢复默认"))));
 	body.appendChild(skinBar);
 
+	if (App.mat) {
+		const matRow = h("div", { class: "mat-row" });
+		const fillMat = function () {
+			App.clear(matRow);
+			const m = core.matOf(id), size = App.mat.thumbSize(54);
+			matRow.appendChild(App.mat.thumb(m.id, size[0], size[1]));
+			matRow.appendChild(h("span", { class: "row-text" }, h("b", { text: m.own ? "单独用：" + App.mat.nameOf(m.id) : "跟随全局（" + App.mat.nameOf(m.id) + "）" }), h("small", { text: "你用这副卡组对战时，牌桌下面铺的背景。" })));
+			matRow.appendChild(h("button", { type: "button", class: "btn btn-plain btn-sm", onclick: function () { App.matPicker({ deck: id, own: true, onClose: fillMat }); } }, icon("image"), "选择"));
+		};
+		fillMat();
+		body.appendChild(h("section", { class: "panel" }, h("h2", { text: "牌桌背景" }), matRow));
+	}
+
 	if (d.strategy && String(d.strategy).trim()) {
 		const det = h("details", { class: "panel strategy" }, h("summary", { text: "这副卡组的打法思路" }));
 		for (const para of String(d.strategy).split(/\n+/)) if (para.trim()) det.appendChild(h("p", { text: para.trim() }));

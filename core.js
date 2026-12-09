@@ -6,7 +6,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
 "use strict";
 
-const VERSION = "1.1.0";
+const VERSION = "1.5.0";
 const STORE_PREFIX = "ptcgtable:v1:";
 // pilot.js: the general play style for decks that have none of their own
 const PilotLib = (typeof module === "object" && module.exports) ? require("./pilot.js") : (typeof self !== "undefined" ? self.PTCGPilot : null);
@@ -389,6 +389,7 @@ function create(opts) {
 		const skins = store.get("skins", {});
 		if (skins[k]) { delete skins[k]; store.set("skins", skins); }
 		core.clearProgress(id);                                  // a deck made later could get the same number
+		core.setMat(null, id);
 		return true;
 	};
 	core.copyDeck = function (id, name) {
@@ -404,6 +405,8 @@ function create(opts) {
 		for (const e of core.deckEntries(id)) base[e.uid] = core.skinsFor(id, e.uid, e.count);
 		skins[String(newId)] = base;
 		store.set("skins", skins);
+		const own = core.mats().decks[String(Number(id))];
+		if (own) core.setMat(own, newId);                        // a background chosen for the deck goes along with the copy
 		return newId;
 	};
 	core.makeEntry = function (uid, count) {
@@ -521,6 +524,25 @@ function create(opts) {
 		store.set("prefs", p);
 		return core.prefs();
 	};
+	// The look (colours): which one, and the two colours of the player's own. A device that never chose stores
+	// nothing here; theme.js knows what each look is made of.
+	const THEMES = ["dark", "light", "sepia", "gray", "black", "auto", "custom"];
+	const hexOk = function (v) { return typeof v === "string" && /^#[0-9a-f]{6}$/.test(v); };
+	core.THEMES = THEMES;
+	core.theme = function () {
+		const p = store.get("prefs", {}) || {};
+		const out = { mode: THEMES.indexOf(p.theme) >= 0 ? p.theme : "dark", bg: hexOk(p.themeBg) ? p.themeBg : "", acc: hexOk(p.themeAcc) ? p.themeAcc : "" };
+		if (out.mode === "custom" && !out.bg) out.mode = "dark";
+		return out;
+	};
+	core.setTheme = function (patch) {
+		const t = core.theme(), q = patch || {};
+		if (hexOk(q.bg)) t.bg = q.bg;
+		if (hexOk(q.acc)) t.acc = q.acc;
+		if (THEMES.indexOf(q.mode) >= 0 && (q.mode !== "custom" || t.bg)) t.mode = q.mode;
+		core.setPrefs({ theme: t.mode === "dark" ? undefined : t.mode, themeBg: t.bg || undefined, themeAcc: t.acc || undefined });
+		return core.theme();
+	};
 	core.imageUrl = function (ref) {
 		if (!ref) return "";
 		const pr = core.prefs();
@@ -596,6 +618,108 @@ function create(opts) {
 		store.set("progress", all);
 	};
 
+	// ------------------------------------------------------------ table backgrounds
+	// What the table wears: one background for every match and, where the player wants it, one of its own for a deck
+	// (the deck the player uses decides). An id is "p:<name>" - a background drawn by mat.js, "p:default" being the
+	// table as it always was - or "u:<id>", a picture the player added. Only the description of such a picture is
+	// kept here; the picture itself is kept by the interface (it is too big for this store, which this tool shares
+	// with everything else on the same site).
+	const MAT_MAX = 6;
+	const MAT_ID = /^(?:p:[a-z0-9-]{1,24}|u:[a-z0-9]{6,16})$/;
+	const MAT_PIC = /^u:[a-z0-9]{6,16}$/;
+	const within = (v, lo, hi, fb) => { const n = Number(v); return v != null && v !== "" && Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fb; };
+	// how a background is shown: darkened by "dim"; a picture also has its place (the point of the picture that sits
+	// in the middle of the table), its size (1 = just covers the table), quarter turns, and blur
+	function cleanAdj(a, picture) {
+		a = a && typeof a === "object" ? a : {};
+		const o = { dim: within(a.dim, 0, 0.8, picture ? 0.2 : 0) };
+		if (picture) {
+			o.blur = within(a.blur, 0, 12, 0);
+			o.fx = within(a.fx, 0, 1, 0.5); o.fy = within(a.fy, 0, 1, 0.5);
+			o.zoom = within(a.zoom, 0.05, 5, 1);
+			o.rot = [0, 90, 180, 270].indexOf(Number(a.rot)) >= 0 ? Number(a.rot) : 0;
+		}
+		return o;
+	}
+	function cleanMat(obj) {
+		const out = { cur: "", decks: {}, adj: {}, imgs: [] };
+		if (!obj || typeof obj !== "object") return out;
+		const have = new Set();
+		for (const im of Array.isArray(obj.imgs) ? obj.imgs : []) {
+			if (!im || typeof im.id !== "string" || !MAT_PIC.test(im.id) || have.has(im.id) || out.imgs.length >= MAT_MAX) continue;
+			const w = Math.floor(Number(im.w)), hh = Math.floor(Number(im.h));
+			if (!(w >= 1 && w <= 8192 && hh >= 1 && hh <= 8192)) continue;
+			have.add(im.id);
+			out.imgs.push({ id: im.id, w: w, h: hh, avg: /^#[0-9a-f]{6}$/.test(String(im.avg)) ? String(im.avg) : "#1b2420", t: Number(im.t) || 0 });
+		}
+		// a choice that points at a picture which is no longer there falls back by itself
+		const known = (id) => typeof id === "string" && MAT_ID.test(id) && (id.charAt(0) === "p" || have.has(id));
+		if (known(obj.cur) && obj.cur !== "p:default") out.cur = obj.cur;
+		if (obj.decks && typeof obj.decks === "object") {
+			for (const k of Object.keys(obj.decks)) if (/^\d{1,12}$/.test(k) && known(obj.decks[k])) out.decks[String(Number(k))] = obj.decks[k];
+		}
+		if (obj.adj && typeof obj.adj === "object") {
+			for (const k of Object.keys(obj.adj)) if (known(k) && k !== "p:default") out.adj[k] = cleanAdj(obj.adj[k], k.charAt(0) === "u");
+		}
+		return out;
+	}
+	core.MAT_MAX = MAT_MAX;
+	core.mats = function () { return cleanMat(store.get("mat", null)); };
+	// the background of a match played with this deck (no deck: the one for every match)
+	core.matOf = function (deckId) {
+		const st = core.mats();
+		const own = deckId == null ? "" : (st.decks[String(Number(deckId))] || "");
+		return { id: own || st.cur || "p:default", own: !!own };
+	};
+	// deckId == null: the background for every match. With a deck: that deck's own; id == null takes it away again.
+	core.setMat = function (id, deckId) {
+		const st = core.mats();
+		const fine = typeof id === "string" && MAT_ID.test(id) && (id.charAt(0) === "p" || st.imgs.some((im) => im.id === id));
+		if (deckId == null) {
+			if (!fine) return false;
+			st.cur = id === "p:default" ? "" : id;
+		} else {
+			const k = String(Number(deckId));
+			if (!/^\d{1,12}$/.test(k)) return false;
+			if (id == null) { if (!st.decks[k]) return true; delete st.decks[k]; }
+			else { if (!fine) return false; st.decks[k] = id; }
+		}
+		return store.set("mat", st);
+	};
+	core.matAdj = function (id) { return cleanAdj(core.mats().adj[id], String(id).charAt(0) === "u"); };
+	core.setMatAdj = function (id, patch) {
+		const st = core.mats();
+		if (typeof id !== "string" || !MAT_ID.test(id) || id === "p:default" || (id.charAt(0) === "u" && !st.imgs.some((im) => im.id === id))) return false;
+		st.adj[id] = cleanAdj(Object.assign({}, st.adj[id], patch), id.charAt(0) === "u");
+		return store.set("mat", st);
+	};
+	// meta: { w, h, avg, id? } of a picture the interface has just taken in; returns its id, or "" when there is no room
+	core.addMatImage = function (meta) {
+		const st = core.mats();
+		if (st.imgs.length >= MAT_MAX) return "";
+		let id = meta && typeof meta.id === "string" && MAT_PIC.test(meta.id) ? meta.id : "";
+		while (!id || st.imgs.some((im) => im.id === id)) id = "u:" + (Math.random().toString(36) + "00000000").slice(2, 10).replace(/[^a-z0-9]/g, "0");
+		st.imgs.unshift({ id: id, w: meta.w, h: meta.h, avg: meta.avg, t: Date.now() });
+		const clean = cleanMat(st);
+		if (!clean.imgs.some((im) => im.id === id)) return "";
+		return store.set("mat", clean) ? id : "";
+	};
+	core.removeMatImage = function (id) {
+		const st = core.mats();
+		st.imgs = st.imgs.filter((im) => im.id !== id);
+		return store.set("mat", cleanMat(st));
+	};
+	// keeps only the pictures that are really on this device; returns the ids that were dropped
+	core.pruneMatImages = function (present) {
+		const keep = new Set(present || []);
+		const st = core.mats();
+		const gone = st.imgs.filter((im) => !keep.has(im.id)).map((im) => im.id);
+		if (!gone.length) return gone;
+		st.imgs = st.imgs.filter((im) => keep.has(im.id));
+		store.set("mat", cleanMat(st));
+		return gone;
+	};
+
 	// ------------------------------------------------------------ the match in progress (survives a reload)
 	core.saveCurrent = function (m) {
 		if (!m || m.over) { store.remove("current"); return; }
@@ -615,9 +739,33 @@ function create(opts) {
 	};
 	core.dropCurrent = function () { store.remove("current"); };
 
+	// ------------------------------------------------------------ the beginner's tutorial
+	// Its match is kept apart from the match in progress above, so taking the lesson never costs an unfinished game.
+	// { done: when the guided part was finished (0: never), skip: the "first time here?" card was put away,
+	//   cur: the lesson in progress - its inputs so far, whether the guide still leads, what has been explained }
+	function cleanTutor(t) {
+		const out = { done: 0, skip: false, cur: null };
+		if (!t || typeof t !== "object") return out;
+		out.done = Math.max(0, Number(t.done) || 0);
+		out.skip = !!t.skip;
+		const c = t.cur;
+		if (c && typeof c === "object" && Array.isArray(c.journal) && c.journal.length <= 5000 && c.v === VERSION) {
+			out.cur = { journal: c.journal, mode: c.mode === "free" ? "free" : "guide", page: Math.max(0, Math.floor(Number(c.page)) || 0), after: !!c.after,
+				tips: Array.isArray(c.tips) ? c.tips.filter((x) => typeof x === "string").slice(0, 40) : [], t: Number(c.t) || 0, v: VERSION };
+		}
+		return out;
+	}
+	core.tutor = function () { return cleanTutor(store.get("tutor", null)); };
+	core.setTutor = function (patch) {
+		const t = Object.assign(core.tutor(), patch);
+		if (t.cur) t.cur = Object.assign({}, t.cur, { v: VERSION });
+		store.set("tutor", cleanTutor(t));
+		return core.tutor();
+	};
+
 	// ------------------------------------------------------------ backup
 	core.exportBackup = function () {
-		return { app: "ptcgtable", version: VERSION, exported: new Date().toISOString(), userdecks: store.get("userdecks", {}), skins: store.get("skins", {}), prefs: store.get("prefs", {}), records: store.get("records", []), progress: core.progressAll() };
+		return { app: "ptcgtable", version: VERSION, exported: new Date().toISOString(), userdecks: store.get("userdecks", {}), skins: store.get("skins", {}), prefs: store.get("prefs", {}), records: store.get("records", []), progress: core.progressAll(), mat: core.mats() };
 	};
 	core.importBackup = function (obj, mode) {
 		if (!obj || obj.app !== "ptcgtable" || typeof obj.userdecks !== "object") throw new Error("不是这个工具的备份文件");
@@ -690,15 +838,31 @@ function create(opts) {
 			if (["coin", "me", "ai"].indexOf(obj.prefs.first) >= 0) p.first = obj.prefs.first;
 			if (typeof obj.prefs.confirmEnd === "boolean") p.confirmEnd = obj.prefs.confirmEnd;
 			if (typeof obj.prefs.vibrate === "boolean") p.vibrate = obj.prefs.vibrate;
+			if (typeof obj.prefs.anim === "boolean") p.anim = obj.prefs.anim;
 			if ([1, 2, 3, 4].indexOf(obj.prefs.level) >= 0) p.level = obj.prefs.level;
+			if (hexOk(obj.prefs.themeBg)) p.themeBg = obj.prefs.themeBg;
+			if (hexOk(obj.prefs.themeAcc)) p.themeAcc = obj.prefs.themeAcc;
+			if (THEMES.indexOf(obj.prefs.theme) >= 0 && obj.prefs.theme !== "dark" && (obj.prefs.theme !== "custom" || p.themeBg)) p.theme = obj.prefs.theme;
 			for (const k of ["lastPlayerDeck", "lastAiDeck"]) if (Number.isInteger(obj.prefs[k]) && obj.prefs[k] >= 0) p[k] = obj.prefs[k];
 			store.set("prefs", p);
 		}
-		return { decks: Object.keys(safeDecks).length, records: recs.length };
+		// table backgrounds: the choices and the descriptions of the player's pictures. The pictures themselves are
+		// not in this object; the interface puts them back and then drops what did not arrive (pruneMatImages).
+		const matIn = cleanMat(obj.mat);
+		if (mode === "replace") store.set("mat", matIn);
+		else if (obj.mat && typeof obj.mat === "object") {
+			const cur = core.mats();
+			for (const im of matIn.imgs) if (!cur.imgs.some((x) => x.id === im.id) && cur.imgs.length < MAT_MAX) cur.imgs.push(im);
+			for (const k of Object.keys(matIn.adj)) if (!cur.adj[k]) cur.adj[k] = matIn.adj[k];
+			for (const k of Object.keys(matIn.decks)) if (!cur.decks[k]) cur.decks[k] = matIn.decks[k];
+			if (!cur.cur && matIn.cur) cur.cur = matIn.cur;
+			store.set("mat", cleanMat(cur));
+		}
+		return { decks: Object.keys(safeDecks).length, records: recs.length, mats: core.mats().imgs.map((im) => im.id) };
 	};
 	core.clearAll = function () {
 		for (const k of Object.keys(userDecks)) { try { db.delete_deck(Number(k)); } catch (e) { /* ignore */ } delete userDecks[k]; }
-		for (const k of ["userdecks", "skins", "prefs", "records", "current", "progress"]) store.remove(k);
+		for (const k of ["userdecks", "skins", "prefs", "records", "current", "progress", "mat", "tutor", "look"]) store.remove(k);
 	};
 
 	// ------------------------------------------------------------ which AI pilot a deck gets
@@ -1042,7 +1206,7 @@ function makeMatchClass(core) {
 
 	class Match {
 		constructor(opts) {
-			this.opts = Object.assign({ playerDeck: 0, aiDeck: 0, seed: null, first: "coin", level: 3, legacy: false }, opts);
+			this.opts = Object.assign({ playerDeck: 0, aiDeck: 0, seed: null, first: "coin", level: 3, legacy: false, tutorial: false }, opts);
 			this.seed = this.opts.seed == null ? (Math.floor(Math.random() * 2147483000) + 1) : this.opts.seed;
 			this.log = [];
 			this.listeners = [];
@@ -1095,6 +1259,7 @@ function makeMatchClass(core) {
 
 		assignSkins() {
 			this.skin = new Map();
+			this.cardUid = new Map();                 // card instance id -> card uid, for the cards an action record names
 			this.uidByName = [{}, {}];
 			const st = this.gsm.game_state;
 			const deckIds = [Number(this.opts.playerDeck), Number(this.opts.aiDeck)];
@@ -1109,7 +1274,7 @@ function makeMatchClass(core) {
 				}
 				for (const [uid, insts] of byUid) {
 					const skins = core.skinsFor(deckIds[pi], uid, insts.length);
-					insts.forEach((inst, i) => this.skin.set(inst.instance_id, skins[i]));
+					insts.forEach((inst, i) => { this.skin.set(inst.instance_id, skins[i]); this.cardUid.set(inst.instance_id, uid); });
 					const nm = insts[0].card_data ? String(insts[0].card_data.name) : "";
 					if (nm && !this.uidByName[pi][nm]) this.uidByName[pi][nm] = uid;
 				}
@@ -1130,7 +1295,58 @@ function makeMatchClass(core) {
 				const nm = d.$get("card_name", null) || d.$get("energy", null) || d.$get("tool", null) || d.$get("evolution", null) || d.$get("to", null);
 				if (typeof nm === "string" && nm) { rec.cardName = nm; const u = this.uidByName[rec.player] && this.uidByName[rec.player][nm]; if (u) rec.uid = u; }
 			}
+			if (GD.isDict(a.data)) this.describe(rec, a.data);
 			this.pushLog(rec);
+		}
+		// What the animations need to know about an action, as plain values. Nothing here may tell more than a player
+		// at the table would see: the cards of a draw or of a prize taken are named only when they are the human's
+		// own, cards that are discarded or shown to both players are always named.
+		describe(rec, d) {
+			const get = (k) => d.$get(k, null);
+			const str = (k) => { const v = get(k); return typeof v === "string" ? v : ""; };
+			switch (rec.kind) {
+				case "attack": rec.attack = str("attack_name"); break;
+				case "use_ability":
+					rec.ability = str("ability_name"); rec.pokemon = str("pokemon_name");
+					// the engine also reports a few things under this heading that nobody "uses"; the one that can be seen on
+					// the table is a tool that keeps its Pokémon from being Knocked Out
+					if (!rec.ability && str("tool") && str("target")) { rec.note = "survive"; rec.pokemon = str("target"); rec.tool = str("tool") === "Knockout prevention" ? "" : str("tool"); rec.slotKey = this.slotKeyFor(rec.player, 0, rec.pokemon); }
+					else rec.slotKey = this.slotKeyFor(rec.player, get("source_slot_runtime_id"), rec.pokemon);
+					break;
+				case "evolve": rec.cardId = GD.int(get("evolution_instance_id") || 0); rec.base = str("base"); break;
+				case "damage_dealt": rec.target = str("target"); rec.damage = GD.int(get("damage") || 0); break;
+				case "knockout": case "send_out": rec.pokemon = str("pokemon_name"); break;
+				case "retreat": rec.from = str("from"); rec.to = str("to"); break;
+				case "attach_energy": if (get("source") != null || get("count") != null) rec.byEffect = true; rec.target = str("target"); break;   // attached by an effect, not played from the hand
+				case "play_tool": rec.target = str("target"); break;
+				case "use_stadium": rec.cardName = str("card_name"); break;
+				case "draw_card": case "take_prize": case "discard": case "public_reveal": case "mulligan": {
+					const ids = Array.from(get("card_instance_ids") || []).map((x) => GD.int(x));
+					rec.count = GD.int(get("count") || ids.length || 0);
+					let from = str("source_zone"), to = str("destination_zone");
+					const zc = Array.from(get("zone_changes") || []);
+					if (zc.length && GD.isDict(zc[0])) { from = from || String(zc[0].$get("source_zone", "") || ""); to = to || String(zc[0].$get("destination_zone", "") || ""); }
+					if (rec.kind === "draw_card") { from = from || "deck"; to = to || "hand"; }
+					if (rec.kind === "take_prize") { from = "prizes"; to = to || "hand"; }
+					rec.from = from; rec.to = to;
+					if (!this.cardUid) this.assignSkins();           // the first cards are dealt before start() gets to it
+					if (rec.player === HUMAN || rec.kind === "discard" || rec.kind === "public_reveal") {
+						rec.cards = ids.map((id) => ({ id: id, uid: this.cardUid.get(id) || "", print: this.skin.get(id) || null })).filter((c) => c.uid);
+					}
+					break;
+				}
+			}
+		}
+		// the interface's key of the Pokémon an action names (0 when it cannot be told)
+		slotKeyFor(player, runtimeId, name) {
+			const p = this.gsm.game_state.players[player];
+			if (!p) return 0;
+			const slots = [p.active_pokemon].concat(Array.from(p.bench)).filter(Boolean);
+			let hit = null;
+			const rid = GD.int(runtimeId || 0);
+			if (rid && GD.peek_instance_id) hit = slots.find((s) => GD.peek_instance_id(s) === rid) || null;
+			if (!hit && name) hit = slots.find((s) => String(s.get_pokemon_name()) === name) || null;
+			return hit ? uiKey(hit) : 0;
 		}
 		pushLog(rec) {
 			rec.n = this.logCount = (this.logCount || 0) + 1;
