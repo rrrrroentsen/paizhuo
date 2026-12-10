@@ -353,6 +353,12 @@ function install(App) {
 			if (mem.has(id)) return Promise.resolve(mem.get(id));
 			return openStore().then(function (c) { return c ? c.match(keyOf(id)) : null; }).then(function (r) { return r ? r.blob() : null; }).catch(function () { return null; });
 		},
+		// is it there? (get answers "no picture" when the store cannot be read; this says so instead: it rejects)
+		has: function (id) {
+			if (mem.has(id)) return Promise.resolve(true);
+			if (!window.caches) return Promise.resolve(false);
+			return openStore().then(function (c) { return c ? c.match(keyOf(id)) : null; }).then(function (r) { return !!r; });
+		},
 		del: function (id) {
 			mem.delete(id); forget(id);
 			return openStore().then(function (c) { return c ? c.delete(keyOf(id)) : false; }).catch(function () { return false; });

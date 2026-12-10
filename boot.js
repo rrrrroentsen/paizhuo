@@ -1,7 +1,7 @@
 // 牌桌 · boot — loads the engine and data with visible progress, then hands over to the interface.
 (function () {
 	"use strict";
-	var VERSION = "1.7.0";
+	var VERSION = "1.8.0";
 	// The look chosen last time goes on before anything is drawn (theme.js keeps this copy and puts the look on again
 	// when the interface starts). A device that never chose one has no copy and stays as the stylesheet is.
 	try {
@@ -33,6 +33,7 @@
 		["guide.js", "载入界面…"],
 		["fx.js", "载入界面…"],
 		["mat.js", "载入界面…"],
+		["inspect.js", "载入界面…"],
 		["theme.js", "载入界面…"],
 		["tutor.js", "载入界面…"],
 		["battle.js", "载入界面…"]

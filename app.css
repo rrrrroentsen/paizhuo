@@ -517,6 +517,7 @@ a { color: inherit; text-decoration: none; }
 	.detail.detail-text { grid-template-columns: minmax(0, 1fr); }
 	.detail-card { position: sticky; top: 0; }
 	.detail-card .card-l { width: 100%; }
+	.detail-card .big-card { width: 100%; }
 	.chips { grid-template-columns: 1fr 1fr; }
 	.card-grid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
 }
@@ -716,6 +717,83 @@ a { color: inherit; text-decoration: none; }
 .range::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -10px; border-radius: 50%; border: 0; background: var(--acc); box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
 .range::-moz-range-track { height: 6px; border-radius: 3px; background: var(--panel3); }
 .range::-moz-range-thumb { width: 26px; height: 26px; border-radius: 50%; border: 0; background: var(--acc); }
+
+/* ---------------------------------------------------------------- a card on its own (inspect.js) */
+/* The way in: the big card of a detail view is a button. */
+.big-card { display: flex; flex-direction: column; align-items: center; gap: 8px; border-radius: 14px; cursor: zoom-in; }
+.big-card:active .card { opacity: .9; }
+.big-hint { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 12px; border-radius: 999px; background: var(--panel3); border: 1px solid var(--line); color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.big-hint .ic { width: 15px; height: 15px; }
+.insp-open { margin-top: 10px; }
+.print-look .insp-open { margin-top: 0; }
+/* A stage of its own, dark under every look: the card is what is lit. */
+.insp { position: fixed; left: 0; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; overflow: hidden; padding: var(--st) var(--sr) var(--sb) var(--sl); color: #e9f0ec; background: #0a100e; background: radial-gradient(ellipse 120% 80% at 50% 45%, #2b3d36 0%, #141d1a 50%, #070b0a 100%); opacity: 0; transition: opacity .16s; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; overscroll-behavior: contain; }
+.insp.in { opacity: 1; }
+.insp.out { opacity: 0; pointer-events: none; }
+.insp-top { position: relative; z-index: 2; flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 12px 4px 18px; }
+.insp-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.insp-title b { font-size: 17px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.insp-title > span { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 12.5px; color: #9bada5; }
+.insp-title .rar { flex: none; }
+.insp-from { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.insp-kind { flex: none; padding: 0 7px; border-radius: 999px; border: 1px solid rgba(240, 184, 74, .5); color: #f0b84a; font-size: 11.5px; line-height: 1.6; }
+.insp-x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; background: rgba(255, 255, 255, .1); color: #e9f0ec; }
+.insp-x:active { background: rgba(255, 255, 255, .22); }
+.insp-stage { position: relative; z-index: 1; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; touch-action: none; cursor: grab; }
+.insp.dragging .insp-stage { cursor: grabbing; }
+/* The card: two sides a little apart and a rim between them, all turned together. Sizes and angles are set by the script. */
+.insp-card { position: relative; flex: none; -webkit-transform-style: preserve-3d; transform-style: preserve-3d; will-change: transform; }
+.insp-rim { position: absolute; left: 0; top: 0; width: 100%; height: 100%; -webkit-transform-style: preserve-3d; transform-style: preserve-3d; pointer-events: none; }
+/* (each piece of the rim faces outwards and is only ever seen from outside: the card is solid) */
+.insp-wall { position: absolute; display: block; -webkit-backface-visibility: hidden; backface-visibility: hidden; background: linear-gradient(#e9e7dd, #d2cfc3 36%, #86847b 50%, #d2cfc3 64%, #e9e7dd); }
+.insp-face { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; border-radius: 4.6% / 3.3%; -webkit-backface-visibility: hidden; backface-visibility: hidden; background: #1b2420; pointer-events: none; }
+.insp-face::after { content: ""; position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 6; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); }
+.insp-front { --light-x: var(--shine-x, 50%); --light-y: var(--shine-y, 50%); --light-a: var(--shine-a, 0); }
+.insp-back { --light-x: var(--back-x, 50%); --light-y: var(--back-y, 50%); --light-a: var(--back-a, 0); }
+.card-i { width: 100%; height: 100%; border-radius: 0; box-shadow: none; }
+.card-i::before { display: none; }
+.card-i .face { font-size: var(--fi, 16px); }
+/* the light of the lamp on whichever side is shown: a bright spot that wanders as the card is turned */
+.insp-shine { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 5; opacity: var(--light-a, 0); background: radial-gradient(ellipse 92% 66% at var(--light-x, 50%) var(--light-y, 50%), rgba(255, 255, 255, .9) 0%, rgba(255, 255, 255, .5) 14%, rgba(255, 255, 255, .16) 40%, rgba(255, 255, 255, 0) 72%); }
+/* the foil of the rarer printings: colours that run across the card as it turns, mixed into the picture below */
+.insp-foil { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 4; opacity: var(--foil-a, 0); background-position: var(--foil-x, 50%) var(--foil-y, 50%); background-repeat: repeat; mix-blend-mode: color-dodge; }
+.foil-holo .insp-foil { background-image: repeating-linear-gradient(112deg, #b33a3a 0%, #b58a2c 7%, #3f9c4c 14%, #2f8fb3 21%, #5a4cb8 28%, #a83f95 35%, #b33a3a 42%); background-size: 320% 320%; }
+.foil-art .insp-foil { background-image: repeating-linear-gradient(-28deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0) 0.7%, rgba(255, 255, 255, .5) 0.85%, rgba(255, 255, 255, 0) 1%), repeating-linear-gradient(118deg, #a83f6a 0%, #b08a2e 6%, #3c9c62 12%, #2e86b8 18%, #6a4cc0 24%, #a83f6a 30%); background-size: 260% 260%, 340% 340%; background-position: var(--foil-y, 50%) var(--foil-x, 50%), var(--foil-x, 50%) var(--foil-y, 50%); }
+.foil-gold .insp-foil { background-image: repeating-linear-gradient(-28deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0) 0.7%, rgba(255, 244, 200, .55) 0.85%, rgba(255, 255, 255, 0) 1%), repeating-linear-gradient(105deg, #6b4a12 0%, #c79a34 8%, #f1d27a 12%, #c79a34 16%, #6b4a12 24%); background-size: 260% 260%, 300% 300%; background-position: var(--foil-y, 50%) var(--foil-x, 50%), var(--foil-x, 50%) var(--foil-y, 50%); }
+.foil-mirror .insp-foil { background-image: repeating-linear-gradient(102deg, #2c3a44 0%, #7fa5b8 6%, #c8d6dc 9%, #9a8fb5 12%, #2c3a44 18%); background-size: 300% 300%; }
+/* the back: this tool's drawing, and over it the player's picture when one is in use */
+.insp-backart, .back-thumb { background: #163129; }
+.insp-backart { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.insp-backart svg, .back-thumb svg, .back-pic { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+.back-pic { object-fit: cover; opacity: 0; transition: opacity .2s; -webkit-user-drag: none; }
+.back-pic.ok { opacity: 1; }
+.insp-hint { position: relative; z-index: 2; flex: none; min-height: 1.6em; padding: 0 16px 4px; text-align: center; font-size: 12.5px; color: #9bada5; transition: opacity .5s; }
+.insp-hint.gone { opacity: 0; }
+.insp-bar { position: relative; z-index: 2; flex: none; display: flex; justify-content: center; gap: 8px; padding: 6px 12px 14px; }
+.insp-btn { flex: 1 1 0; max-width: 96px; min-width: 0; min-height: 56px; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 6px 4px; border-radius: 14px; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .15); color: #e9f0ec; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.insp-btn .ic { width: 22px; height: 22px; }
+.insp-btn:active { background: rgba(255, 255, 255, .18); }
+.insp-btn.on { background: rgba(240, 184, 74, .2); border-color: rgba(240, 184, 74, .75); color: #ffd98a; }
+/* a phone held sideways: the title and the buttons go to the sides, the card has the whole height */
+@media (orientation: landscape) and (max-height: 480px) {
+	.insp-top { position: absolute; left: var(--sl); right: var(--sr); top: var(--st); pointer-events: none; }
+	.insp-top > * { pointer-events: auto; }
+	.insp-title { flex: 0 1 auto; max-width: 28%; margin-right: auto; }
+	.insp-hint { display: none; }
+	.insp-bar { position: absolute; right: calc(var(--sr) + 10px); top: calc(var(--st) + 60px); bottom: var(--sb); flex-direction: column; justify-content: center; gap: 6px; padding: 0 0 8px; }
+	.insp-btn { flex: 0 0 auto; width: 74px; max-width: none; min-height: 46px; }
+}
+/* choosing the back */
+.back-row .back-thumb { flex: none; }
+.back-thumb { position: relative; display: inline-block; overflow: hidden; border-radius: 4.6% / 3.3%; box-shadow: 0 0 0 1px var(--line2), 0 2px 8px rgba(0, 0, 0, .35); }
+.back-none { display: inline-flex; align-items: center; justify-content: center; width: 104px; height: 145px; background: var(--bg2); color: var(--muted); box-shadow: none; border: 1.5px dashed var(--line2); }
+.back-none .ic { position: static; width: 28px; height: 28px; }
+.back-grid { display: flex; justify-content: center; gap: 14px; }
+.back-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 12px 8px; border-radius: 14px; border: 2px solid transparent; background: var(--panel2); min-width: 132px; }
+.back-tile.on { border-color: var(--acc); background: rgba(var(--accr), .13); }
+.back-tile b { margin-top: 4px; font-size: 14px; }
+.back-tile small { font-size: 11.5px; color: var(--muted); }
+.back-tile .mat-check { right: 8px; top: 8px; }
 
 /* ---------------------------------------------------------------- looks (theme.js) */
 /* A phone's clock and battery are always drawn in white over an app from the home screen: under a light look they

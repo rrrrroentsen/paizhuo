@@ -6,7 +6,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
 "use strict";
 
-const VERSION = "1.7.0";
+const VERSION = "1.8.0";
 const STORE_PREFIX = "ptcgtable:v1:";
 // pilot.js: the general play style for decks that have none of their own
 const PilotLib = (typeof module === "object" && module.exports) ? require("./pilot.js") : (typeof self !== "undefined" ? self.PTCGPilot : null);
@@ -725,6 +725,28 @@ function create(opts) {
 		return gone;
 	};
 
+	// ------------------------------------------------------------ the back of the cards
+	// What a card shows when it is turned over in the inspector (inspect.js): this tool's own drawing, or a picture
+	// the player added. Only the description of that picture is kept here - its size, when it was added, whether it
+	// is in use; the picture itself is kept by the interface, beside the table backgrounds. Nothing is stored until
+	// the player adds a picture.
+	function cleanBack(b) {
+		const out = { pic: null, on: false };
+		const q = b && typeof b === "object" ? b.pic : null;
+		if (q && typeof q === "object") {
+			const w = Math.floor(Number(q.w)), hh = Math.floor(Number(q.h));
+			if (w >= 60 && w <= 2000 && hh >= 80 && hh <= 2800) { out.pic = { w: w, h: hh, t: Math.max(0, Number(q.t) || 0) }; out.on = b.on !== false; }
+		}
+		return out;
+	}
+	core.back = function () { return cleanBack(store.get("back", null)); };
+	// pic: { w, h, t } or null (no picture of the player's any more); on: whether it is the back that is shown
+	core.setBack = function (pic, on) {
+		const v = cleanBack({ pic: pic, on: on });
+		if (v.pic) store.set("back", v); else store.remove("back");
+		return core.back();
+	};
+
 	// ------------------------------------------------------------ the match in progress (survives a reload)
 	core.saveCurrent = function (m) {
 		if (!m || m.over) { store.remove("current"); return; }
@@ -811,7 +833,7 @@ function create(opts) {
 
 	// ------------------------------------------------------------ backup
 	core.exportBackup = function () {
-		return { app: "ptcgtable", version: VERSION, exported: new Date().toISOString(), userdecks: store.get("userdecks", {}), skins: store.get("skins", {}), prefs: store.get("prefs", {}), records: store.get("records", []), progress: core.progressAll(), mat: core.mats(), notes: core.notes() };
+		return { app: "ptcgtable", version: VERSION, exported: new Date().toISOString(), userdecks: store.get("userdecks", {}), skins: store.get("skins", {}), prefs: store.get("prefs", {}), records: store.get("records", []), progress: core.progressAll(), mat: core.mats(), notes: core.notes(), back: core.back() };
 	};
 	core.importBackup = function (obj, mode) {
 		if (!obj || obj.app !== "ptcgtable" || typeof obj.userdecks !== "object") throw new Error("不是这个工具的备份文件");
@@ -912,11 +934,18 @@ function create(opts) {
 			for (const k of Object.keys(notesIn)) if (!cur[k] && Object.keys(cur).length < NOTES_MAX) cur[k] = notesIn[k];
 			store.set("notes", cur);
 		}
-		return { decks: Object.keys(safeDecks).length, records: recs.length, mats: core.mats().imgs.map((im) => im.id), notes: Object.keys(notesIn).length };
+		// the back of the cards: the backup's when replacing; when merging, only where this device has no picture of
+		// its own. (Like the table backgrounds: the picture is put back by the interface, which then drops the
+		// description if the picture did not arrive.)
+		const backIn = cleanBack(obj.back);
+		let backTaken = false;                                // the picture itself comes afterwards (inspect.js), like the pictures for the table
+		if (mode === "replace") { if (backIn.pic) { store.set("back", backIn); backTaken = true; } else store.remove("back"); }
+		else if (backIn.pic && !core.back().pic) { store.set("back", backIn); backTaken = true; }
+		return { decks: Object.keys(safeDecks).length, records: recs.length, mats: core.mats().imgs.map((im) => im.id), notes: Object.keys(notesIn).length, back: backTaken };
 	};
 	core.clearAll = function () {
 		for (const k of Object.keys(userDecks)) { try { db.delete_deck(Number(k)); } catch (e) { /* ignore */ } delete userDecks[k]; }
-		for (const k of ["userdecks", "skins", "prefs", "records", "current", "progress", "mat", "tutor", "look", "notes"]) store.remove(k);
+		for (const k of ["userdecks", "skins", "prefs", "records", "current", "progress", "mat", "tutor", "look", "notes", "back"]) store.remove(k);
 	};
 
 	// ------------------------------------------------------------ which AI pilot a deck gets

@@ -791,7 +791,7 @@ document.addEventListener("keydown", function (e) {
 	if (!S.mounted || !S.match || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || String(e.key).toLowerCase() !== "z") return;
 	const t = e.target;
 	if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-	if (document.querySelector(".sheet-wrap:not(.out):not(.sheet-prompt):not(.sheet-over)")) return;
+	if (document.querySelector(".sheet-wrap:not(.out):not(.sheet-prompt):not(.sheet-over), .insp:not(.out)")) return;
 	e.preventDefault();
 	undo();
 });

@@ -62,6 +62,9 @@ const ICONS = {
 	target: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15z",
 	drop: "M12 3.5s6 6.3 6 10.6a6 6 0 0 1-12 0c0-4.3 6-10.6 6-10.6zM9 14.5a3 3 0 0 0 3 3",
 	undo: "M8.5 5.5L4 10l4.5 4.5M4 10h9.5a5.5 5.5 0 0 1 0 11H10",
+	cube: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
+	flip: "M4.5 9.5A8 8 0 0 1 19 8.5M19 4v4.5h-4.5M19.5 14.5A8 8 0 0 1 5 15.5M5 20v-4.5h4.5",
+	phone: "M8.5 3.5h7A1.5 1.5 0 0 1 17 5v14a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 19V5a1.5 1.5 0 0 1 1.5-1.5zM10.5 17.5h3",
 };
 function icon(name, cls) {
 	const s = document.createElementNS(NS, "svg");
@@ -232,12 +235,26 @@ function cardText(uid) {
 }
 App.cardText = cardText;
 
+// The big card of a detail view is a button: it takes the card out on its own, to be turned over in the hand
+// (inspect.js). Where no big card is shown (pictures are off) a small button does the same.
+function bigCard(view, card) {
+	if (!App.inspect) return card;
+	const c = core.card(view.uid), v = { uid: view.uid, print: view.print || null };
+	return h("button", { type: "button", class: "big-card", "data-act": "inspect", "aria-label": "立体检视：" + (c ? c.name : "卡牌"), onclick: function () { App.inspect.open(v); } }, card, h("span", { class: "big-hint" }, icon("cube"), "立体检视"));
+}
+function inspectButton(view) {
+	if (!App.inspect) return null;
+	const v = { uid: view.uid, print: view.print || null };
+	return h("button", { type: "button", class: "btn btn-ghost btn-sm insp-open", "data-act": "inspect", onclick: function () { App.inspect.open(v); } }, icon("cube"), "立体检视");
+}
+App.bigCard = bigCard; App.inspectButton = inspectButton;
+
 // A card detail overlay. extra: elements shown under the text (attached cards, buttons ...)
 App.showCard = function (view, extra) {
 	const c = core.card(view.uid);
 	// with pictures off the big card would only repeat the text below it
 	const showBig = core.prefs().images && view.print && core.imageUrl(view.print);
-	const big = showBig ? cardEl(view, { size: "l", key: "detail" }) : null;
+	const big = showBig ? bigCard(view, cardEl(view, { size: "l", key: "detail" })) : null;
 	const info = h("div", { class: "detail-info" }, cardText(view.uid));
 	const prints = core.printsOf(view.uid);
 	if (view.print) {
@@ -247,6 +264,7 @@ App.showCard = function (view, extra) {
 	if (c && core.cardStatus(view.uid) === "unimplemented") info.appendChild(h("p", { class: "warn", text: "这张卡的效果在规则引擎里还没有实现，对战时只会按白板处理。" }));
 	const autoNote = App.autoNote(view.uid);
 	if (autoNote) info.appendChild(h("p", { class: "muted small auto-note", text: autoNote }));
+	if (!big && c) append(info, inspectButton(view));
 	if (extra) append(info, extra);
 	return App.sheet({ title: c ? c.name : "卡牌", className: "sheet-detail", body: h("div", { class: "detail" + (big ? "" : " detail-text") }, big ? h("div", { class: "detail-card" }, big) : null, info) });
 };
@@ -255,6 +273,8 @@ App.showCard = function (view, extra) {
 const layer = document.getElementById("layer");
 const openSheets = [];
 App.sheet = function (o) {
+	// a sheet that has to be answered (a choice in the match, its result) is not left waiting behind a card that is being looked at
+	if (o.modal && App.inspect) App.inspect.close(true);
 	const wrap = h("div", { class: "sheet-wrap" + (o.className ? " " + o.className : "") + (o.wide ? " wide" : "") });
 	const sheet = h("div", { class: "sheet", role: "dialog", "aria-modal": "true" });
 	const ctl = { el: wrap, sheet, closed: false, min: false };
@@ -302,7 +322,7 @@ App.sheet = function (o) {
 	requestAnimationFrame(function () { wrap.classList.add("in"); });
 	return ctl;
 };
-App.closeAllSheets = function () { for (const s of openSheets.slice()) s.close("all"); };
+App.closeAllSheets = function () { if (App.inspect) App.inspect.close(true); for (const s of openSheets.slice()) s.close("all"); };
 document.addEventListener("keydown", function (e) {
 	if (e.key !== "Escape" || !openSheets.length) return;
 	const top = openSheets[openSheets.length - 1];
@@ -591,6 +611,18 @@ App.views.settings = function () {
 		body.appendChild(h("section", { class: "panel" }, h("h2", { text: "牌桌背景" }), matRow,
 			h("p", { class: "muted small", text: "对战时铺在整个牌桌下面。自带的有按属性配色的和纯色的；也可以上传自己的图片（最多 " + core.MAT_MAX + " 张，只存在这台设备上），能拖动、缩放、旋转，调暗和模糊。每副卡组还可以在卡组页里单独配一张。" })));
 	}
+	if (App.inspect) {
+		const backRow = h("div", { class: "mat-row back-row" });
+		const fillBack = function () {
+			clear(backRow);
+			backRow.appendChild(App.inspect.thumb(App.inspect.ownBack(), 40));
+			backRow.appendChild(h("span", { class: "row-text" }, h("b", { text: "卡背：" + App.inspect.nameOf() }), h("small", { text: "把卡牌翻过来时看到的那一面。" })));
+			backRow.appendChild(h("button", { type: "button", class: "btn btn-plain btn-sm", "data-act": "back", onclick: function () { App.inspect.backPicker({ onClose: fillBack }); } }, icon("image"), "选择"));
+		};
+		fillBack();
+		body.appendChild(h("section", { class: "panel" }, h("h2", { text: "立体检视" }), backRow,
+			h("p", { class: "muted small", text: "看一张卡的详情时点那张大图，这张卡会单独放大：按住拖动可以转动它、翻到背面，表面的光跟着动，高罕卡带闪光；手机上还能打开「跟随手机」，晃手机卡牌也跟着动。卡背默认是这个工具自己画的，也可以换成自己上传的一张图片（只存在这台设备上）。" })));
+	}
 	const imgPanel = h("section", { class: "panel" }, h("h2", { text: "卡图" }),
 		toggle("显示卡图", "运行时从公开的简体中文卡牌数据集载入（每张约 0.3 MB）。关掉就只显示文字卡面，省流量。", "images", function () { App.dropImages(); }));
 	const urlInput = h("input", { type: "url", class: "input", value: prefs.imgBase, inputmode: "url", autocapitalize: "off", autocorrect: "off", spellcheck: "false", "aria-label": "卡图地址前缀" });
@@ -625,7 +657,7 @@ App.views.settings = function () {
 		toggle("轮到我时震动提示", "仅部分安卓浏览器支持。", "vibrate")));
 
 	const dataPanel = h("section", { class: "panel" }, h("h2", { text: "数据与备份" }),
-		h("p", { class: "muted small", text: "我的卡组、每张卡挑的版本、战绩、点亮的颜色和牌桌背景都只存在这台设备的浏览器里" + (core.store.persistent ? "。" : "（当前浏览器不允许保存，关掉页面就会丢）。") + "换手机或清浏览器数据之前，先导出一份备份。" }));
+		h("p", { class: "muted small", text: "我的卡组、每张卡挑的版本、战绩、点亮的颜色、牌桌背景和卡背都只存在这台设备的浏览器里" + (core.store.persistent ? "。" : "（当前浏览器不允许保存，关掉页面就会丢）。") + "换手机或清浏览器数据之前，先导出一份备份。" }));
 	dataPanel.appendChild(h("div", { class: "btn-row" },
 		h("button", { type: "button", class: "btn btn-plain", onclick: exportBackup }, "导出备份"),
 		h("button", { type: "button", class: "btn btn-plain", onclick: importBackup }, "导入备份"),
@@ -633,7 +665,7 @@ App.views.settings = function () {
 			App.confirm("熄灭所有卡组已经点亮的颜色？战绩不受影响。这一步不能撤销。", "全部熄灭", true).then(function (ok) { if (ok) { core.clearProgress(); App.toast("已熄灭"); render(); } });
 		} }, "熄灭全部颜色"),
 		h("button", { type: "button", class: "btn btn-ghost", onclick: function () {
-			App.confirm("删除这台设备上的全部数据：我的卡组、挑好的卡面、战绩、点亮的颜色、牌桌背景（连同上传的图片）和设置（配色也回到原来的深色）。预组和环境卡组不受影响。", "全部删除", true).then(function (ok) { if (ok) { core.clearAll(); if (App.mat) App.mat.wipe(); if (App.tutor) App.tutor.reset(); if (App.look) App.look.apply(); App.dropSavedMatch(); App.toast("已删除"); render(); } });
+			App.confirm("删除这台设备上的全部数据：我的卡组、挑好的卡面、战绩、点亮的颜色、牌桌背景（连同上传的图片）、上传的卡背图片和设置（配色也回到原来的深色）。预组和环境卡组不受影响。", "全部删除", true).then(function (ok) { if (ok) { core.clearAll(); if (App.mat) App.mat.wipe(); if (App.inspect) App.inspect.reset(); if (App.tutor) App.tutor.reset(); if (App.look) App.look.apply(); App.dropSavedMatch(); App.toast("已删除"); render(); } });
 		} }, "清除全部数据")));
 	body.appendChild(dataPanel);
 
@@ -650,8 +682,10 @@ function exportBackup() {
 	const name = "paizhuo-backup-" + new Date().toISOString().slice(0, 10) + ".json";
 	// The pictures the player added as table backgrounds go into the file only: as text they would be megabytes.
 	// The file is made ready before the button can be pressed, because sharing has to start right at the tap.
+	// (So does the picture the player added as the back of the cards.)
 	const pics = App.mat && base.mat ? base.mat.imgs.length : 0;
-	let fileText = text, file = null, ready = !pics;
+	const ownBack = !!(App.inspect && base.back && base.back.pic);
+	let fileText = text, file = null, ready = !pics && !ownBack;
 	const makeFile = function () { try { file = new File([fileText], name, { type: "application/json" }); } catch (e) { file = null; } };
 	const area = h("textarea", { class: "input area", readonly: true, rows: "6" });
 	area.value = text;
@@ -668,10 +702,15 @@ function exportBackup() {
 		];
 	};
 	const s = App.sheet({ title: "导出备份", body: [h("p", { class: "muted", text: "把这份备份存到「文件」或发给自己。导入时选这个文件，或把下面的文字整段粘贴回来。" }),
-		pics ? h("p", { class: "muted small backup-pics", text: "你上传的 " + pics + " 张背景图只放在文件里；下面的文字里没有图片，用文字恢复时那几张图要重新上传。" }) : null, area], buttons: buttons() });
+		pics ? h("p", { class: "muted small backup-pics", text: "你上传的 " + pics + " 张背景图" + (ownBack ? "和卡背图片" : "") + "只放在文件里；下面的文字里没有图片，用文字恢复时那几张图要重新上传。" })
+			: (ownBack ? h("p", { class: "muted small backup-pics", text: "你上传的卡背图片只放在文件里；下面的文字里没有图片，用文字恢复时那张图要重新上传。" }) : null), area], buttons: buttons() });
 	if (ready) makeFile();
-	else App.mat.backupImages().then(function (map) { fileText = JSON.stringify(Object.assign({}, base, { matImages: map })); }, function () { /* the file then carries no pictures */ })
-		.then(function () { ready = true; makeFile(); if (!s.closed) s.setButtons(buttons()); });
+	else Promise.all([pics ? App.mat.backupImages().catch(function () { return null; }) : null, ownBack ? App.inspect.backupImage() : ""]).then(function (got) {
+		const more = {};
+		if (got[0]) more.matImages = got[0];
+		if (got[1]) more.backImage = got[1];
+		fileText = JSON.stringify(Object.assign({}, base, more));
+	}, function () { /* the file then carries no pictures */ }).then(function () { ready = true; makeFile(); if (!s.closed) s.setButtons(buttons()); });
 	return s;
 }
 function importBackup() {
@@ -687,7 +726,7 @@ function importBackup() {
 		const rd = new FileReader();
 		rd.onload = function () {
 			const t = String(rd.result || "");
-			if (t.length > 300000) { big = t; area.value = ""; area.hidden = true; note.hidden = false; note.textContent = "已读入文件「" + f.name + "」（" + (t.length / 1048576).toFixed(1) + " MB，带背景图）。"; }
+			if (t.length > 300000) { big = t; area.value = ""; area.hidden = true; note.hidden = false; note.textContent = "已读入文件「" + f.name + "」（" + (t.length / 1048576).toFixed(1) + " MB，带图片）。"; }
 			else { big = null; area.hidden = false; note.hidden = true; area.value = t; }
 		};
 		rd.readAsText(f);
@@ -701,14 +740,16 @@ function importBackup() {
 			try { r = core.importBackup(obj, mode); } catch (e) { App.toast(String(e.message || e), 3000, "bad"); return; }
 			if (App.look) App.look.apply();                       // a backup that replaces the settings brings its look along
 			s.close();
-			const tell = function () {
+			const tell = function (back) {
 				const here = new Set(core.mats().imgs.map(function (im) { return im.id; }));
 				const n = obj.matImages && typeof obj.matImages === "object" ? Object.keys(obj.matImages).filter(function (id) { return here.has(id); }).length : 0;
-				App.toast("已导入 " + r.decks + " 副卡组、" + r.records + " 条战绩" + (r.notes ? "、" + r.notes + " 份卡组笔记" : "") + (n ? "、" + n + " 张背景图" : ""), 3000);
+				App.toast("已导入 " + r.decks + " 副卡组、" + r.records + " 条战绩" + (r.notes ? "、" + r.notes + " 份卡组笔记" : "") + (n ? "、" + n + " 张背景图" : "") + (back === true && r.back ? "、卡背图片" : ""), 3000);
 				render();
 			};
-			// the player's background pictures are put back after the rest (they are opened and saved one by one)
-			if (App.mat) App.mat.restoreImages(obj, mode).then(tell, tell); else tell();
+			// The player's pictures are put back after the rest (they are opened and saved one by one): the backgrounds
+			// of the table first, then the back of the cards - replacing empties the place both are kept in.
+			const backToo = function () { if (App.inspect) App.inspect.restoreImage(obj).then(tell, function () { tell(false); }); else tell(false); };
+			if (App.mat) App.mat.restoreImages(obj, mode).then(backToo, backToo); else backToo();
 		} }] });
 }
 
@@ -728,6 +769,7 @@ App.start = function (o) {
 	if (App.initDecks) App.initDecks(core);
 	if (App.initGuide) App.initGuide(core, o.data.guides);
 	if (App.initMat) App.initMat(core);
+	if (App.initInspect) App.initInspect(core);
 	if (App.initTutor) App.initTutor(core);
 	if (App.initBattle) App.initBattle(core);
 	const p = core.prefs();

@@ -235,6 +235,7 @@ function openCardInDeck(deckId, e) {
 	const preview = h("div", { class: "detail-card" });
 	const copyBar = h("div", { class: "seg seg-wrap" });
 	const grid = h("div", { class: "print-grid" });
+	const look = h("div", { class: "print-look" });          // with pictures off: the way to the card on its own (inspect.js)
 	const info = h("div", { class: "detail-info" }, App.cardText(uid));
 	if (core.cardStatus(uid) === "unimplemented") info.appendChild(h("p", { class: "warn", text: "这张卡的效果在规则引擎里还没有实现，对战时只会按白板处理。" }));
 	if (App.autoNote(uid)) info.appendChild(h("p", { class: "muted small auto-note", text: App.autoNote(uid) }));
@@ -252,8 +253,12 @@ function openCardInDeck(deckId, e) {
 		const shown = cur[copy < 0 ? 0 : copy];
 		// with pictures off a big card would only repeat the text below
 		preview.hidden = !(core.prefs().images && shown && core.imageUrl(shown));
-		if (!preview.hidden) preview.appendChild(App.cardEl({ uid: uid, print: shown }, { size: "l", key: "pick" }));
+		if (!preview.hidden) preview.appendChild(App.bigCard({ uid: uid, print: shown }, App.cardEl({ uid: uid, print: shown }, { size: "l", key: "pick" })));
+		App.clear(look);
+		if (preview.hidden) { const b = App.inspectButton({ uid: uid, print: shown || null }); if (b) look.appendChild(b); }
+		look.hidden = !look.firstChild;
 		App.clear(copyBar);
+		copyBar.hidden = count <= 1;                          // (empty, it would still show as a dot)
 		if (count > 1) {
 			copyBar.appendChild(h("button", { type: "button", class: "seg-item" + (copy < 0 ? " on" : ""), onclick: function () { copy = -1; paint(); } }, "全部 " + count + " 张"));
 			for (let i = 0; i < count; i++) copyBar.appendChild(h("button", { type: "button", class: "seg-item" + (copy === i ? " on" : ""), onclick: function () { copy = i; paint(); } }, "第 " + (i + 1) + " 张"));
@@ -279,7 +284,7 @@ function openCardInDeck(deckId, e) {
 	paint();
 	const c = core.card(uid);
 	App.sheet({ title: c ? c.name : "卡牌", sub: "这副卡组里有 " + count + " 张 · " + unique.length + " 个版本可选", className: "sheet-detail sheet-tall",
-		body: h("div", { class: "detail" + (preview.hidden ? " detail-text" : "") }, preview, h("div", { class: "detail-side" }, h("h3", { class: "sec-title", text: "挑版本" }), copyBar, grid, info)),
+		body: h("div", { class: "detail" + (preview.hidden ? " detail-text" : "") }, preview, h("div", { class: "detail-side" }, look, h("h3", { class: "sec-title", text: "挑版本" }), copyBar, grid, info)),
 		onClose: function () { App.dropImages(); App.render(); } });
 }
 
