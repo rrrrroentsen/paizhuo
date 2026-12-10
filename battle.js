@@ -6,7 +6,7 @@ const h = App.h, icon = App.icon, clear = App.clear;
 let core = null;
 const HUMAN = 0, AI = 1;
 const S = { match: null, sel: null, target: null, prompt: null, promptSheet: null, aiTimer: 0, stall: 0, logSeen: 0, legal: [], els: null, handIds: null, fresh: new Set(), overShown: false, lastTurnToast: -1, spot: 0, mounted: false,
-	fx: null, shown: null, shownN: 0, actor: HUMAN };
+	fx: null, shown: null, shownN: 0, actor: HUMAN, undoing: false, ended: null, overSheet: null, undoNote: null };
 
 App.initBattle = function (c) { core = c; };
 App.battleActive = function () { return !!S.match; };
@@ -32,12 +32,16 @@ App.battleOpen = function (make, resumed) {
 	return m;
 };
 App.battleEnd = function (onlyTutorial) { if (!onlyTutorial || isTutor()) endMatch(); tick(); };
-App.battlePeek = function () { return { match: S.match, mounted: S.mounted, pend: S.pend, sel: S.sel, target: S.target, prompt: S.prompt, promptSheet: S.promptSheet, legal: S.legal, snap: S.snap, els: S.els }; };
+App.battlePeek = function () { return { match: S.match, mounted: S.mounted, pend: S.pend, sel: S.sel, target: S.target, prompt: S.prompt, promptSheet: S.promptSheet, legal: S.legal, snap: S.snap, els: S.els, undoing: S.undoing }; };
+// "undo the last step": do it, and what it would take back now ({ cut, kind, name, label } or null)
+App.battleUndo = function () { undo(); };
+App.battleUndoInfo = function () { const i = undoInfo(); return i ? Object.assign({ label: undoLabel(i) }, i) : null; };
 
 function endMatch() {
 	stopAI(); closePrompt();
 	if (S.match) { try { S.match.dispose(); } catch (e) { /* ignore */ } }
 	S.match = null; S.sel = null; S.target = null; S.legal = []; S.handIds = null; S.fresh = new Set(); S.overShown = false; S.logSeen = 0; S.logPainted = 0; S.stall = 0; S.lastTurnToast = -1;
+	S.ended = null; S.overSheet = null; S.undoing = false;
 	if (S.fx) S.fx.clear();
 	S.shown = null; S.shownN = 0; S.actor = HUMAN;
 	App.dropImages();
@@ -164,10 +168,22 @@ function sizes(W, H, fixed, safeB) {
 	hh = Math.min(avail - 2 * ha - 2 * hb, 230, hh * 1.25);   // the hand takes what the table leaves, within reason
 	return { ha: ha, hb: hb, hh: hh };
 }
+// The bar under the table has to hold whatever there is - counts with two digits, cards in the lost zone, the
+// written-out "撤回" on a wide screen. It is made tighter one step at a time until nothing is cut off (app.css says
+// what each step gives up; the last one is the undo button itself, which is also in the menu): ending the turn must
+// never be the thing that does not fit.
+const BAR_TIGHT = ["bar-t1", "bar-t2", "bar-t3", "bar-t4", "bar-t5", "bar-t6"];
+function fitBar() {
+	const bar = S.els && S.els.bar;
+	if (!bar || !bar.firstChild) return;
+	for (const c of BAR_TIGHT) bar.classList.remove(c);
+	for (const c of BAR_TIGHT) { if (bar.scrollWidth <= bar.clientWidth) break; bar.classList.add(c); }
+}
 function layout() {
 	const els = S.els;
 	if (!els || !els.board) return;
 	paintMat();
+	fitBar();
 	const H = els.board.clientHeight, W = els.board.clientWidth;
 	if (!H || !W) return;
 	const z = sizes(W, H, els.top.offsetHeight + els.mid.offsetHeight + els.bar.offsetHeight, parseFloat(getComputedStyle(els.handwrap).paddingBottom) || 0);
@@ -248,7 +264,7 @@ function stopAI() { if (S.aiTimer) { clearTimeout(S.aiTimer); S.aiTimer = 0; } }
 function closePrompt() { if (S.promptSheet && !S.promptSheet.closed) S.promptSheet.close("done"); S.promptSheet = null; S.prompt = null; }
 function drive() {
 	const m = S.match;
-	if (!m || !S.mounted) return;
+	if (!m || !S.mounted || S.undoing) return;
 	let p;
 	try { p = m.pending(); } catch (e) { m.error = e; p = { type: "error" }; }
 	S.pend = p;
@@ -257,7 +273,7 @@ function drive() {
 	if (!animate(m, p)) { paint(); proceed(m, p, false); }
 }
 function proceed(m, p, told) {
-	if (S.match !== m || !S.mounted) return;
+	if (S.match !== m || !S.mounted || S.undoing) return;
 	if (m.error) { showBroken(); return; }
 	if (p.type === "over") { finish(); return; }
 	if (p.type === "prompt") { showPrompt(p.prompt); return; }
@@ -357,7 +373,7 @@ function scheduleAI(fast) {
 	S.aiTimer = setTimeout(function () {
 		S.aiTimer = 0;
 		const m = S.match;
-		if (!m || !S.mounted) return;
+		if (!m || !S.mounted || S.undoing) return;
 		const before = m.log.length;
 		let ok = false;
 		try { ok = m.stepAI(); } catch (e) { m.error = e; }
@@ -370,23 +386,26 @@ function scheduleAI(fast) {
 	}, delay);
 }
 function showStuck() {
-	const m = S.match;
-	App.sheet({ title: "对手卡住了", closable: false, modal: true, body: h("p", { class: "confirm-text", text: "电脑对手在这一步没法继续。可以强制结束它的回合接着打，或者直接结束这一局（不记入战绩）。" }),
+	const m = S.match, back = !!undoInfo();
+	App.sheet({ title: "对手卡住了", closable: false, modal: true, body: h("p", { class: "confirm-text", text: back ? "电脑对手在这一步没法继续。可以强制结束它的回合接着打，可以撤回自己的上一步、换一种做法，也可以直接结束这一局（不记入战绩）。" : "电脑对手在这一步没法继续。可以强制结束它的回合接着打，或者直接结束这一局（不记入战绩）。" }),
 		buttons: [
 			{ label: "结束这一局", kind: "plain", onClick: function (s) { s.close(); abandon(); } },
+			back ? { label: "撤回上一步", kind: "plain", icon: "undo", onClick: function (s) { s.close(); undo(); } } : null,
 			{ label: "强制结束对手回合", kind: "primary", grow: true, onClick: function (s) {
 				s.close(); S.stall = 0;
 				try { m.bridge._reset_effect_interaction(); m.clearPrompt(); m.gsm.end_turn(AI); } catch (e) { m.error = e; }
 				drive();
 			} },
-		] });
+		].filter(Boolean) });
 }
 function showBroken() {
 	const m = S.match;
 	const msg = String(m.error && m.error.message ? m.error.message : m.error || "");
 	stopAI(); closePrompt();
-	App.sheet({ title: "这一局出错了", closable: false, modal: true, body: [h("p", { class: "confirm-text", text: "规则引擎在处理这一步时出了错，这一局没法继续，不会记入战绩。" }), h("p", { class: "muted small mono", text: msg.slice(0, 300) })],
-		buttons: [{ label: "回首页", kind: "primary", grow: true, onClick: function (s) { s.close(); abandon(); } }] });
+	const back = !!undoInfo();
+	App.sheet({ title: "这一局出错了", closable: false, modal: true, body: [h("p", { class: "confirm-text", text: back ? "规则引擎在处理这一步时出了错。可以回到出错之前，换一种做法接着打；也可以回首页，放弃这一局（不记入战绩）。" : "规则引擎在处理这一步时出了错，这一局没法继续，不会记入战绩。" }), h("p", { class: "muted small mono", text: msg.slice(0, 300) })],
+		buttons: [back ? { label: "回到出错之前", kind: "plain", icon: "undo", onClick: function (s) { s.close(); undo(); } } : null,
+			{ label: "回首页", kind: "primary", grow: true, onClick: function (s) { s.close(); abandon(); } }].filter(Boolean) });
 }
 // the match on the table is given up for good (it cannot go on)
 function abandon() {
@@ -403,19 +422,23 @@ function finish() {
 	const st = m.gsm.game_state;
 	const level = m.level;
 	const before = core.progress(m.opts.playerDeck);
+	S.ended = { rec: null, mark: null };
 	if (!m.conceded || st.turn_number > 0) {
-		core.addRecord({ t: Date.now(), me: Number(m.opts.playerDeck), ai: Number(m.opts.aiDeck), meName: App.deckName(m.opts.playerDeck), aiName: App.deckName(m.opts.aiDeck), win: res.win, turns: res.turns, reason: App.zhResult(res.win, res.reason), first: st.first_player_index === HUMAN, level: level });
+		S.ended.mark = core.recordMark(m.opts.playerDeck);
+		core.addRecord(S.ended.rec = { t: Date.now(), me: Number(m.opts.playerDeck), ai: Number(m.opts.aiDeck), meName: App.deckName(m.opts.playerDeck), aiName: App.deckName(m.opts.aiDeck), win: res.win, turns: res.turns, reason: App.zhResult(res.win, res.reason), first: st.first_player_index === HUMAN, level: level });
 	}
 	core.dropCurrent();
 	const lit = res.win && before.wins[level - 1] === 0 && core.progress(m.opts.playerDeck).wins[level - 1] > 0;      // this win lit a colour
 	const opts = { playerDeck: Number(m.opts.playerDeck), aiDeck: Number(m.opts.aiDeck), first: m.opts.first, level: level };
 	const seed = m.seed;
 	const L = App.levelInfo(level);
-	App.sheet({ title: res.win ? "你赢了" : "这局输了", sub: App.zhResult(res.win, res.reason) + " · 共 " + res.turns + " 回合", closable: false, modal: true, peek: true, pillLabel: "回到结算", className: "sheet-over " + (res.win ? "win" : "lose"),
+	S.overSheet = App.sheet({ title: res.win ? "你赢了" : "这局输了", sub: App.zhResult(res.win, res.reason) + " · 共 " + res.turns + " 回合", closable: false, modal: true, peek: true, pillLabel: "回到结算", className: "sheet-over " + (res.win ? "win" : "lose"),
 		body: h("div", { class: "over" }, h("div", { class: "over-mark", text: res.win ? "胜" : "负" }), h("p", { text: App.deckName(opts.playerDeck) + "  对  " + App.deckName(opts.aiDeck) }),
 			h("p", { class: "over-lv" }, "对手水平 ", App.levelChip(level, L.name + " · " + L.word)),
 			lit ? h("p", { class: "over-lit lv" + level }, "「" + App.deckName(opts.playerDeck) + "」点亮了", App.levelChip(level), "！") : null,
-			h("p", { class: "over-marks" }, "这副卡组 ", App.deckMarks(opts.playerDeck))),
+			h("p", { class: "over-marks" }, "这副卡组 ", App.deckMarks(opts.playerDeck)),
+			// the last step can still be taken back: this result is then struck from the records, and the match goes on
+			undoInfo() ? h("p", { class: "over-undo" }, undoButton("btn btn-ghost btn-sm btn-undo", "撤回上一步，接着打")) : null),
 		buttons: [
 			{ label: "回首页", kind: "plain", onClick: function (s) { s.close(); endMatch(); App.go(""); } },
 			{ label: "同样的起手再打", kind: "plain", onClick: function (s) { s.close(); App.startMatch(Object.assign({ seed: seed }, opts)); } },
@@ -473,8 +496,10 @@ function paint() {
 	const canAttack = myTurn && S.legal.some((a) => a.kind === "attack" || a.kind === "granted_attack");
 	els.bar.appendChild(h("div", { class: "bar-btns" },
 		h("button", { type: "button", class: "btn btn-ghost btn-sm only-narrow", "aria-label": "对战记录", onclick: showLog }, icon("log")),
+		undoButton("btn btn-plain btn-sm btn-undo"),
 		h("button", { type: "button", class: "btn btn-sm " + (canAttack ? "btn-attack" : "btn-plain"), "data-act": "attacks", disabled: myTurn && me.active ? null : true, onclick: function () { if (S.snap.players[HUMAN].active) showSlot(S.snap.players[HUMAN].active, true); } }, "招式"),
-		h("button", { type: "button", class: "btn btn-sm btn-end", disabled: myTurn ? null : true, onclick: endTurn }, "结束回合")));
+		h("button", { type: "button", class: "btn btn-sm btn-end", "aria-label": "结束回合", disabled: myTurn ? null : true, onclick: endTurn }, h("span", null, "结束", h("span", { class: "end-long", text: "回合" })))));
+	fitBar();
 
 	paintHand(me, myTurn);
 	paintSel(myTurn);
@@ -647,7 +672,7 @@ function tapSlot(sv) {
 }
 function doAct(a) {
 	const m = S.match;
-	if (!m) return;
+	if (!m || S.undoing) return;
 	S.sel = null; S.target = null;
 	S.fresh.clear();                       // the "new" marks have done their job once the player moves on
 	S.actor = HUMAN;
@@ -659,6 +684,118 @@ function doAct(a) {
 	keep(m);
 	drive();
 }
+// ------------------------------------------------------------------ undo the last step
+// What can be taken back now: { cut, kind, name } or null. A step is one thing the player decided (core.js, Match).
+// In the lesson only the part the player plays alone can be taken back, never the steps the coach led.
+function undoInfo() {
+	const m = S.match;
+	if (!m || S.undoing || !m.lastStep) return null;
+	let info = null;
+	try { info = m.error ? (m.journal.length ? { cut: m.journal.length, kind: "error", name: "" } : null) : m.lastStep(); } catch (e) { info = null; }
+	if (!info) return null;
+	// the lesson: only what the player did after the coach let go, and not once it is over
+	if (isTutor(m)) { const st = App.tutor.status(); if (m.over || st.guided || st.freeAt == null || info.cut < st.freeAt) return null; }
+	return info;
+}
+function undoLabel(w) {
+	const name = w.name ? "「" + core.zhText(String(w.name)) + "」" : "";
+	switch (w.kind) {
+		case "attach_energy": return "贴" + (name || "能量");
+		case "attach_tool": return "贴道具" + name;
+		case "play_basic_to_bench": return "把" + (name || "宝可梦") + "放到备战区";
+		case "evolve": return "进化成" + (name || "下一阶");
+		case "play_trainer": return "使用" + (name || "训练家");
+		case "play_stadium": return "放出竞技场" + name;
+		case "use_stadium_effect": return "使用竞技场" + name + "的效果";
+		case "use_ability": return "特性" + name;
+		case "retreat": return "撤退";
+		case "attack": case "granted_attack": return "招式" + name;
+		case "end_turn": return "结束回合";
+		case "concede": return "认输";
+		case "error": return "出错的那一步";
+		case "choice:setup_active": return "选出战的宝可梦";
+		case "choice:setup_bench": return "选备战宝可梦";
+		case "choice:starting_player_choice": return "选先攻还是后攻";
+		case "choice:mulligan_extra_draw": return "选要不要多抽牌";
+		case "choice:send_out": return "选谁上战斗场";
+		case "choice:take_prize": return "拿奖赏卡";
+		default: return "上一个选择";
+	}
+}
+function undoButton(cls, label) {
+	const info = undoInfo();
+	return h("button", { type: "button", class: cls, "data-act": "undo", "aria-label": "撤回上一步", title: info ? "撤回上一步：" + undoLabel(info) : "撤回上一步", disabled: info ? null : true, onclick: undo },
+		icon("undo"), h("span", { text: label || "撤回" }));
+}
+// The match on the table is given up and played again from its record up to where the last step began (core.rewind):
+// the table is then exactly as it was when the player made that decision. A match that had ended goes on again,
+// and the record it wrote is struck; a match that broke goes back to before the step that broke it.
+function undo() {
+	const m = S.match;
+	if (!m || S.undoing) return;
+	const info = undoInfo();
+	if (!info) { App.toast(isTutor(m) && m.journal.length ? "教练带着走的这一段不能撤回" : "没有可以撤回的操作", 1800); return; }
+	S.undoing = true;
+	stopAI(); closePrompt();
+	if (S.overSheet && !S.overSheet.closed) S.overSheet.close("undo");
+	if (S.fx) S.fx.clear();
+	// what is still being said about moves that are now taken back goes with them: the notes, the card the opponent has just played
+	App.clearToasts();
+	if (S.els && S.els.spot) { S.els.spot.hidden = true; S.spot++; }
+	const ended = S.ended, broke = !!m.error;
+	const note = App.toast("正在撤回…", 20000, "now");
+	// Setting the match up again takes the page for itself (up to a second or two late in a game), so it begins only
+	// when the note has really been drawn: two frames on. A page that is not being drawn at all (in the background)
+	// does not wait for that.
+	let begun = false;
+	const begin = function () {
+		if (begun) return;
+		begun = true;
+		if (S.match !== m) { note.remove(); S.undoing = false; return; }       // the match was ended in the meantime: nothing is brought back
+		let res = null;
+		try {
+			res = broke ? core.rewind(m, info.cut) : core.rewind(m);
+			// broke again on the way back to that point: the step before it is what breaks the opponent
+			if (res && res.match.error && res.match.lastStep()) res = core.rewind(res.match);
+		} catch (e) { res = null; }
+		note.remove();
+		S.undoing = false;
+		if (!res || !res.match || res.match.error) {
+			// the old match is gone and could not be set up again: what was saved is all there is
+			if (res && res.match) { try { res.match.dispose(); } catch (e) { /* ignore */ } }
+			S.match = null;
+			endMatch();
+			App.toast("撤回没有成功", 2600, "bad");
+			if (isTutor(m)) { App.go(""); return; }
+			if (core.loadCurrent()) App.resumeMatch(); else App.go("");
+			return;
+		}
+		if (ended && ended.rec) core.takeBackRecord(ended.rec, ended.mark);
+		const m2 = res.match;
+		S.match = null; S.sel = null; S.target = null; S.legal = []; S.handIds = null; S.fresh = new Set(); S.overShown = false; S.stall = 0; S.ended = null; S.overSheet = null;
+		S.shown = null; S.shownN = 0; S.actor = HUMAN;                      // the table is simply drawn as it now is, nothing is played back
+		attach(m2);
+		S.logSeen = m2.log.length; S.logPainted = 0; S.logTurn = -1;
+		if (S.els && S.els.log) clear(S.els.log);
+		S.lastTurnToast = m2.gsm.game_state.turn_number;                    // no "your turn" for a turn the player is in already
+		keep(m2);
+		if (S.undoNote) S.undoNote.remove();                               // several steps back in a row: one note, not a pile of them
+		S.undoNote = App.toast(broke ? "已回到出错之前" : "已撤回：" + undoLabel(res.what), 1900);
+		if (S.mounted) drive();                                             // (not on screen: it is drawn when the table is opened)
+	};
+	requestAnimationFrame(function () { requestAnimationFrame(function () { setTimeout(begin, 0); }); });
+	setTimeout(begin, 250);
+}
+document.addEventListener("keydown", function (e) {
+	// Ctrl+Z / ⌘Z on a keyboard, while the table is up and nothing else is open over it
+	if (!S.mounted || !S.match || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || String(e.key).toLowerCase() !== "z") return;
+	const t = e.target;
+	if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+	if (document.querySelector(".sheet-wrap:not(.out):not(.sheet-prompt):not(.sheet-over)")) return;
+	e.preventDefault();
+	undo();
+});
+
 function endTurn() {
 	const m = S.match;
 	const a = S.legal.find((x) => x.kind === "end_turn");
@@ -673,6 +810,11 @@ function endTurn() {
 function openMenu() {
 	const m = S.match, lesson = isTutor(m);
 	const s = App.sheet({ title: lesson ? "新手教学" : "对局", sub: App.deckName(m.opts.playerDeck) + "  对  " + App.deckName(m.opts.aiDeck), body: h("div", { class: "menu" },
+		(function () {
+			const info = undoInfo();
+			return h("button", { type: "button", class: "btn btn-plain", "data-act": "undo", disabled: info ? null : true, onclick: function () { s.close(); undo(); } }, icon("undo"),
+				info ? "撤回上一步（" + undoLabel(info) + "）" : (lesson && m.journal.length ? "撤回上一步（教练带着走的这一段不能撤）" : "撤回上一步（还没有可以撤的）"));
+		})(),
 		h("button", { type: "button", class: "btn btn-plain", onclick: function () { s.close(); showLog(); } }, icon("log"), "对战记录"),
 		App.rules ? h("button", { type: "button", class: "btn btn-plain", "data-act": "rules", onclick: function () { s.close(); App.rules(); } }, icon("book"), "规则速查") : null,
 		h("button", { type: "button", class: "btn btn-plain", onclick: function () { s.close(); App.go(""); } }, icon("home"), lesson ? "暂时离开（教学进度会留着）" : "暂时离开（可以回来接着打）"),
@@ -758,7 +900,7 @@ function showSlot(sv, focusAttacks) {
 // ------------------------------------------------------------------ prompts
 function answer(p, ans) {
 	const m = S.match;
-	if (!m) return false;
+	if (!m || S.undoing) return false;
 	S.actor = HUMAN;
 	const ok = m.answer(p, ans);
 	if (!ok) {
@@ -796,6 +938,11 @@ function showPrompt(p) {
 	const ui = PROMPTS[p.kind] ? PROMPTS[p.kind](p) : stepPrompt(p);
 	const sheet = App.sheet({ title: zh(App.zhPrompt(ui.title || p.title)), sub: ui.sub || "", body: ui.body, closable: false, modal: true, peek: true, className: "sheet-prompt" + (ui.tall ? " sheet-tall" : ""), buttons: [] });
 	S.promptSheet = sheet;
+	if (undoInfo()) {
+		// a choice the player would rather not make: back to before the step that asked for it
+		const head = sheet.sheet.querySelector(".sheet-head");
+		head.insertBefore(undoButton("btn btn-ghost btn-sm btn-undo", "撤回"), head.children[1] || null);
+	}
 	const refresh = function () { sheet.setButtons(ui.buttons()); tick(); };
 	ui.onChange = refresh;
 	refresh();

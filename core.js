@@ -6,7 +6,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
 "use strict";
 
-const VERSION = "1.6.0";
+const VERSION = "1.7.0";
 const STORE_PREFIX = "ptcgtable:v1:";
 // pilot.js: the general play style for decks that have none of their own
 const PilotLib = (typeof module === "object" && module.exports) ? require("./pilot.js") : (typeof self !== "undefined" ? self.PTCGPilot : null);
@@ -559,10 +559,12 @@ function create(opts) {
 	const recLevel = (r) => ([1, 2, 3, 4].indexOf(r && r.level) >= 0 ? r.level : 3);
 	core.recordLevel = recLevel;
 	core.records = function () { return store.get("records", []); };
+	const REC_MAX = 300;
 	core.addRecord = function (r) {
+		core.progressAll();                        // where there is no store of colours yet it is made from the records as they are, before this one (counted just below) joins them
 		const list = core.records();
 		list.unshift(r);
-		if (list.length > 300) list.length = 300;
+		if (list.length > REC_MAX) list.length = REC_MAX;
 		store.set("records", list);
 		core.noteResult(r.me, recLevel(r), !!r.win, r.t);
 	};
@@ -755,6 +757,8 @@ function create(opts) {
 		if (c && typeof c === "object" && Array.isArray(c.journal) && c.journal.length <= 5000 && c.v === VERSION) {
 			out.cur = { journal: c.journal, mode: c.mode === "free" ? "free" : "guide", page: Math.max(0, Math.floor(Number(c.page)) || 0), after: !!c.after,
 				tips: Array.isArray(c.tips) ? c.tips.filter((x) => typeof x === "string").slice(0, 40) : [], t: Number(c.t) || 0, v: VERSION };
+			// how long the journal was when the coach let go: nothing before that can be taken back
+			if (out.cur.mode === "free") out.cur.freeAt = Number.isInteger(c.freeAt) && c.freeAt >= 0 ? Math.min(c.freeAt, c.journal.length) : c.journal.length;
 		}
 		return out;
 	}
@@ -1209,6 +1213,62 @@ function create(opts) {
 	};
 
 	core.Match = makeMatchClass(core);
+
+	// ------------------------------------------------------------ undo: the match as it was before the player's last step
+	// The old match is given up and the same match (decks, seed, level) is played again from its journal up to where
+	// that step began; then the opponent moves on, unseen, to the decision the player was facing there. Every draw and
+	// coin comes out as it did (the seed), and the opponent decides as it did. Nothing is carried over from the old
+	// match but its journal: what comes of it is exactly what loading the saved match would give - so a match that
+	// was stepped back in is still nothing but its seed and its journal. (Noting what the gold level's look-ahead
+	// came to, to spare it on the way back, was tried and dropped: a look leaves traces in the engine's sources of
+	// randomness, and a match with looks left out no longer played the same from its journal.)
+	// `cut`: where to stop instead of the last step (a match that broke; the tests).
+	// Returns { match, cut, what: { kind, name }, complete } - or null when there is no step to take back (the match
+	// given in is then untouched). Throws when the match cannot be set up again; the old one is gone by then.
+	core.rewind = function (m, cut) {
+		const last = m.lastStep();
+		if (cut == null) { if (!last) return null; cut = last.cut; }
+		cut = Math.max(0, Math.min(m.journal.length, Math.floor(Number(cut)) || 0));
+		const journal = m.journal.slice(0, cut);
+		const opts = Object.assign({}, m.opts, { seed: m.seed });
+		m.dispose();
+		const m2 = new core.Match(opts);
+		try {
+			m2.start();
+			const r = m2.replay(journal);
+			m2.catchUp();
+			return { match: m2, cut: cut, what: last && last.cut === cut ? { kind: last.kind, name: last.name } : { kind: "", name: "" }, complete: r.complete };
+		} catch (e) { m2.dispose(); throw e; }
+	};
+	// The record written when a match ended is taken back (the match goes on after an undo): the record itself, and
+	// what it added to the deck's colours - one game, one win if it was one, no more than that, so that whatever
+	// else happened to the colours in between stays. `mark`: what core.recordMark() returned just before the record
+	// was written (the things that cannot be worked out afterwards: when the deck was last used, whether it had an
+	// entry, whether there was a list of records at all, the oldest record if the new one pushed it off the end).
+	core.recordMark = function (deckId) {
+		const k = String(Number(deckId)), e = store.get("progress", null), list = core.records();
+		return { deck: k, had: !!e, was: !!(e && e[k]), t: e && e[k] ? Number(e[k].t) || 0 : 0, none: store.get("records", null) === null, tail: list.length >= REC_MAX ? list[list.length - 1] : null };
+	};
+	core.takeBackRecord = function (rec, mark) {
+		if (!rec) return false;
+		const list = core.records();
+		const i = list.findIndex((r) => r.t === rec.t && r.me === rec.me && r.ai === rec.ai);
+		if (i < 0) return false;                                // cleared or replaced in the meantime: nothing of it is left to take back
+		list.splice(i, 1);
+		if (mark && mark.tail && list.length < REC_MAX) list.push(mark.tail);
+		if (!list.length && mark && mark.none) store.remove("records"); else store.set("records", list);
+		if (mark && !mark.had) { store.remove("progress"); return true; }       // there was no store of colours: it is made from the records when next asked for
+		const all = core.progressAll();
+		const k = String(Number(rec.me)), lv = recLevel(rec) - 1, e = all[k];
+		if (e) {
+			e.n[lv] = Math.max(0, e.n[lv] - 1);
+			if (rec.win) e.w[lv] = Math.max(0, e.w[lv] - 1);
+			if (mark) e.t = mark.t;
+			if (mark && !mark.was && !e.n.some(Boolean) && !e.w.some(Boolean)) delete all[k];
+			store.set("progress", all);
+		}
+		return true;
+	};
 	return core;
 }
 
@@ -1266,6 +1326,12 @@ function makeMatchClass(core) {
 			this.started = false;
 			this.aiSteps = 0;
 			this.journal = [];          // every accepted human input, in a form that can be replayed after a reload
+			// Where each step of the player begins in the journal, and what it was (for "undo the last step"). A step is
+			// one thing the player decided: an action together with the choices it brought along, or a choice that
+			// came by itself (at the start of the game, or during the opponent's turn).
+			this.steps = [];
+			this.chain = false;         // the inputs that follow belong to the action before them
+			this.gaveUp = false;
 			this.replaying = false;
 		}
 		on(fn) { this.listeners.push(fn); }
@@ -1541,6 +1607,7 @@ function makeMatchClass(core) {
 			const gsm = this.gsm, br = this.bridge, ai = this.ai, st = gsm.game_state;
 			if (this.over || st.is_game_over()) return false;
 			this.aiSteps++;
+			this.chain = false;                    // what the player is asked next is a step of its own
 			if (br.has_pending_prompt()) {
 				const kind = String(br.get_pending_prompt_type());
 				if (kind === "starting_player_choice") {
@@ -1725,13 +1792,74 @@ function makeMatchClass(core) {
 		// answer = depends on prompt.kind; returns true when accepted
 		answer(prompt, answer) {
 			const enc = this.encodeAnswer(prompt, answer);
+			// a choice no action of the player's led to begins a step: what the table looked like then is noted
+			const what = { kind: "choice:" + prompt.kind, name: "", key: this.chain ? null : this.tableKey("prompt:" + prompt.kind + "/" + (prompt.stepId || "")) };
 			const ok = this.answerRaw(prompt, answer);
-			if (ok) this.record(["p", prompt.kind + "/" + (prompt.stepId || ""), enc]);
+			if (ok) this.record(["p", prompt.kind + "/" + (prompt.stepId || ""), enc], what);
 			return ok;
 		}
-		record(entry) {
-			this.journal.push(entry);
+		record(entry, what) {
+			this.note(entry, what);
 			if (!this.replaying) this.emit({ type: "input", entry });
+		}
+		// an input goes into the journal; a new step begins with an action, and with a choice no action of the
+		// player's led to
+		note(entry, what) {
+			if (entry[0] === "a" || !this.chain) this.steps.push({ at: this.journal.length, kind: what ? what.kind : "", name: what ? what.name : "", key: what && what.key ? what.key : null });
+			if (entry[0] === "a") this.chain = true;
+			this.journal.push(entry);
+		}
+		// what an action is called when it is taken back: its kind and the card, attack or Ability it is about -
+		// and what the table looked like before it (asked for before the action is carried out)
+		actWhat(a) {
+			let name = "";
+			if (a.kind === "attack" || a.kind === "granted_attack" || a.kind === "use_ability") name = String(a.name || "");
+			else if (a.card && a.card.card_data) name = String(a.card.card_data.name || "");
+			return { kind: a.kind, name: name, key: this.tableKey("main") };
+		}
+		// What the player has before them, as one short string: everything on the table they can see, how much has
+		// happened, and what is asked of them (`tag`). Two moments with the same key cannot be told apart at the table.
+		tableKey(tag) {
+			let t = "";
+			// without what only the program holds on to: the engine's own objects, and the numbers the interface knows the places on the table by
+			try { t = JSON.stringify(this.snapshot(), (k, v) => (k === "ref" || k === "key" ? undefined : v)); } catch (e) { return null; }
+			let h1 = 0x811c9dc5, h2 = 7;
+			for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); h1 = Math.imul(h1 ^ c, 0x01000193); h2 = (Math.imul(h2, 31) + c) | 0; }
+			return (h1 >>> 0).toString(36) + "." + (h2 >>> 0).toString(36) + "." + t.length + "|" + (this.logCount || 0) + "|" + tag;
+		}
+		// the key of the table as it is now (kept until something happens)
+		nowKey() {
+			let tag = "";
+			try { const p = this.pending(); tag = p.type === "prompt" ? "prompt:" + p.prompt.kind + "/" + (p.prompt.stepId || "") : p.type; } catch (e) { return null; }
+			const at = this.journal.length + ":" + this.aiSteps + ":" + (this.logCount || 0) + ":" + tag;
+			if (this.keyAt !== at) { this.keyAt = at; this.keyIs = this.tableKey(tag); }
+			return this.keyIs;
+		}
+		// The last step of the player: { cut: the journal up to here stays, kind, name }, or null when there is none.
+		// A step that left the table as it was when it began - something started and called off again - is not what
+		// "back" means: the step before it is. After giving up, the giving up is what is taken back.
+		lastStep() {
+			if (this.gaveUp) return { cut: this.journal.length, kind: "concede", name: "" };
+			let k = this.steps.length - 1;
+			if (k < 0) return null;
+			const now = this.error ? null : this.nowKey();
+			while (k >= 0 && now && this.steps[k].key === now) k--;
+			if (k < 0) return null;
+			const s = this.steps[k];
+			return { cut: s.at, kind: s.kind, name: s.name };
+		}
+		// the opponent's moves up to the player's next decision, without telling anybody (after a replay)
+		catchUp() {
+			const was = this.replaying;
+			this.replaying = true;
+			let guard = 0;
+			try {
+				while (guard++ < 5000 && !this.error) {
+					let p = null;
+					try { p = this.pending(); } catch (e) { this.error = e; break; }
+					if (p.type !== "ai" || !this.stepAI()) break;
+				}
+			} finally { this.replaying = was; }
 		}
 		encodeAnswer(prompt, answer) {
 			const idOf = (list, v) => (v ? list.findIndex((x) => x === v || (x.id !== undefined && x.id === v.id) || (x.key !== undefined && x.key === v.key)) : -1);
@@ -2090,8 +2218,9 @@ function makeMatchClass(core) {
 			const sig = this.actSig(a);
 			let index = -1;
 			if (!this.replaying) { const list = this.legal(); index = list.findIndex((x) => this.actSig(x) === sig); }
+			const what = this.actWhat(a);
 			const ok = this.actRaw(a);
-			if (ok && !this.replaying) this.record(["a", index, sig]);
+			if (ok && !this.replaying) this.record(["a", index, sig], what);
 			return ok;
 		}
 		actSig(a) {
@@ -2121,8 +2250,9 @@ function makeMatchClass(core) {
 						let a = list[e[1]];
 						if (!a || this.actSig(a) !== e[2]) a = list.find((x) => this.actSig(x) === e[2]);
 						if (!a) break;
+						const what = this.actWhat(a);
 						if (!this.actRaw(a)) break;
-						this.journal.push(e);
+						this.note(e, what);
 					}
 					applied++;
 				}
@@ -2169,6 +2299,7 @@ function makeMatchClass(core) {
 		concede() {
 			if (this.over) return;
 			this.over = { winner: AI, reason: "你认输了" };
+			this.gaveUp = true;
 		}
 		result() {
 			if (!this.over) return null;

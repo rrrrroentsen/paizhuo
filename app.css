@@ -323,7 +323,7 @@ a { color: inherit; text-decoration: none; }
 .sheet-tall .sheet { height: 90vh; height: 90dvh; }
 .sheet-head { display: flex; align-items: center; gap: 8px; padding: 14px 12px 10px 16px; border-bottom: 1px solid var(--line); }
 .sheet-title { flex: 1; min-width: 0; }
-.sheet-title h2 { font-size: 17px; line-height: 1.3; }
+.sheet-title h2 { font-size: 17px; line-height: 1.3; text-wrap: balance; }       /* a title of two lines is not left with one character on the second */
 .sheet-title p { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
 .sheet-body { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
 .sheet-foot { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 16px 14px; border-top: 1px solid var(--line); }
@@ -341,6 +341,7 @@ a { color: inherit; text-decoration: none; }
 #toasts { position: fixed; left: 0; right: 0; top: calc(var(--st) + 10px); z-index: 90; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; padding: 0 16px; }
 .toast { max-width: 520px; padding: 9px 16px; border-radius: 999px; background: rgba(30, 44, 39, .96); color: #e9f0ec; border: 1px solid rgba(255, 255, 255, .18); box-shadow: 0 6px 20px rgba(0, 0, 0, .5); font-size: 14px; opacity: 0; transform: translateY(-8px); transition: opacity .2s, transform .2s; text-align: center; }
 .toast.in { opacity: 1; transform: none; }
+.toast-now { opacity: 1; transform: none; transition: none; }       /* there at once: what follows keeps the page too busy to fade anything in */
 .toast-bad { border-color: rgba(238, 111, 98, .6); color: #ffc4bd; } .toast-good { border-color: rgba(var(--accr), .7); color: var(--acc-d); }
 .toast-act { background: var(--acc); color: var(--acc-ink); border-color: transparent; font-weight: 700; pointer-events: auto; }
 .view-battle ~ #toasts { top: calc(var(--st) + 54px); }
@@ -422,6 +423,27 @@ a { color: inherit; text-decoration: none; }
 .bar-btns { display: flex; gap: 5px; margin-left: auto; flex: none; }
 .bar-btns .btn-sm { padding: 0 11px; }
 .bar-btns .btn-ghost { padding: 0 9px; }
+/* undo the last step: a sign on a phone, written out where there is room */
+.btn-undo { gap: 5px; }
+.bar-btns .btn-undo { padding: 0 9px; }
+.bar-btns .btn-undo > span { display: none; }
+.over-undo { margin-top: 6px; }
+/* The bar is made tighter one step at a time until everything in it fits (battle.js, fitBar): the written-out
+   "撤回"; the room between things; the record button (the record also opens from the line in the middle of the table
+   and from the menu); the number beside the prize cards (the lit ones can be counted); "回合" of "结束回合"; and last
+   the undo button itself (it is in the menu too). */
+.b-bar.bar-t1 .bar-btns .btn-undo > span { display: none; }
+.b-bar.bar-t2 { gap: 4px; padding-left: 6px; padding-right: 6px; }
+.b-bar.bar-t2 .bar-btns { gap: 4px; }
+.b-bar.bar-t2 .bar-btns .btn-sm { padding: 0 8px; }
+.b-bar.bar-t2 .count { padding: 0 3px; gap: 2px; }
+.b-bar.bar-t3 .bar-btns .only-narrow { display: none; }
+.b-bar.bar-t4 .prizes { grid-template-columns: repeat(3, 7px); }
+.b-bar.bar-t4 .prizes b { display: none; }
+.b-bar.bar-t5 .btn-end .end-long { display: none; }
+.b-bar.bar-t6 .bar-btns .btn-undo { display: none; }
+@media (max-width: 419px) { .sheet-head .btn-undo > span { display: none; } .sheet-head .btn-undo { padding: 0 9px; } }
+
 .b-row { display: flex; align-items: center; gap: 6px; padding: 5px 8px; min-height: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .b-bench > :first-child { margin-left: auto; } .b-bench > :last-child { margin-right: auto; }       /* centred when it fits, scrollable when it does not */
 .b-row::-webkit-scrollbar, .b-hand::-webkit-scrollbar { display: none; }
@@ -521,6 +543,7 @@ a { color: inherit; text-decoration: none; }
 	.b-side h2 { font-size: 13px; color: var(--muted); letter-spacing: .08em; }
 	.b-side .log { overflow-y: auto; min-height: 0; flex: 1; }
 	.only-narrow { display: none; }
+	.bar-btns .btn-undo > span { display: inline; }
 	.b-board { max-width: 980px; width: 100%; margin: 0 auto; }
 	.b-row { gap: 10px; }
 	.slot-hp { height: 20px; } .slot-hp b { font-size: 12.5px; }

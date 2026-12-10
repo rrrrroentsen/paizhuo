@@ -324,7 +324,7 @@ const RULES = [
 	["ex", "宝可梦ex 和卡组", [
 		["ul", ["名字后面带 *ex* 的宝可梦更强，但它昏厥时对手拿 2 张奖赏卡。早些年的宝可梦V、VSTAR 也是这样。", "*太晶*宝可梦ex 在备战区时，不受招式的伤害。", "一副卡组正好 60 张；同名的卡最多放 4 张，基本能量不限张数。带 ACE SPEC 标记的卡，整副卡组只能放 1 张。"]] ]],
 	["how", "这个工具怎么点", [
-		["ul", ["*出牌*：点手牌里的一张卡。下面会出现「使用」「放到备战区」这样的按钮；要选对象的（贴能量、进化），场上能选的宝可梦会亮起来，点它。", "手牌上方有一道橙色短线的，是现在能用的卡。", "*招式、特性、撤退*：点自己场上的那只宝可梦（或者点「招式」），在弹出的详情里选。用不了的会写明原因。", "*看卡*：点场上任何一只宝可梦、竞技场、弃牌区都能看；手牌点一下，再点「详情」。", "要你做选择的面板可以点「看牌桌」先收起来，看完场面再点「回到选择」。", "对手行动时有动画，点一下牌桌可以跳过这一段；「设置」里可以调速度，也可以关掉。", "左上角的菜单里有对战记录、规则速查、暂时离开（之后可以回来接着打）、换牌桌背景和认输。"]] ]]
+		["ul", ["*出牌*：点手牌里的一张卡。下面会出现「使用」「放到备战区」这样的按钮；要选对象的（贴能量、进化），场上能选的宝可梦会亮起来，点它。", "手牌上方有一道橙色短线的，是现在能用的卡。", "*招式、特性、撤退*：点自己场上的那只宝可梦（或者点「招式」），在弹出的详情里选。用不了的会写明原因。", "*看卡*：点场上任何一只宝可梦、竞技场、弃牌区都能看；手牌点一下，再点「详情」。", "要你做选择的面板可以点「看牌桌」先收起来，看完场面再点「回到选择」。", "对手行动时有动画，点一下牌桌可以跳过这一段；「设置」里可以调速度，也可以关掉。", "*点错了*：右下角的弯箭头把自己的上一步撤回来，连着点可以一步步往回撤（教练带着走的那一段除外）。", "左上角的菜单里有撤回上一步、对战记录、规则速查、暂时离开（之后可以回来接着打）、换牌桌背景和认输。"]] ]]
 ];
 
 // ====================================================================== the part that touches the page
@@ -336,14 +336,15 @@ function install(App) {
 	// T: the coach. mode "guide" while it leads, "free" afterwards; page: how many pages of the current step were read;
 	// tips: what has been explained once in the free part; block: what taps are let through ("" all, "page" only the
 	// coach's own buttons, "tap" also the lit thing, "watch" none: the opponent is moving)
-	const T = { mode: "guide", page: 0, stepAt: 0, tips: [], notice: "", block: "", allowEl: null, view: "", revealFor: "", lost: 0, sheetAt: null, sheetSince: 0, raf: 0, timer: 0, el: null, fpKey: "", fpOk: true };
+	// freeAt: how long the journal was when the coach let go (only what the player did alone can be taken back)
+	const T = { mode: "guide", page: 0, stepAt: 0, freeAt: null, tips: [], notice: "", block: "", allowEl: null, view: "", revealFor: "", lost: 0, sheetAt: null, sheetSince: 0, raf: 0, timer: 0, el: null, fpKey: "", fpOk: true };
 
 	function lib() { return { card: core.card, zh: function (t) { return core.zhText(App.zhMsg ? App.zhMsg(String(t)) : String(t)); } }; }
 	function lessonOn() { const P = App.battlePeek ? App.battlePeek() : null; return P && P.match && P.match.opts.tutorial && !P.match.over ? P : null; }
 	function remember() {
 		const P = lessonOn();
 		if (!P) return;
-		core.setTutor({ cur: { journal: P.match.journal, mode: T.mode, page: T.page, tips: T.tips, t: Date.now() } });
+		core.setTutor({ cur: { journal: P.match.journal, mode: T.mode, page: T.page, tips: T.tips, freeAt: T.mode === "free" ? freeFrom(P.match) : null, t: Date.now() } });
 	}
 
 	// ------------------------------------------------------------ the coach's own elements
@@ -585,13 +586,18 @@ function install(App) {
 		const fx = App.fxState(), busy = fx.busy || fx.active;
 		if (T.mode === "guide") guide(P, busy); else free(P, busy);
 	}
+	// where the part the player plays alone begins: never after what has been played since, never before it began
+	function freeFrom(m) { return Math.min(T.freeAt == null ? m.journal.length : T.freeAt, m.journal.length); }
+	function letGo() { const P = lessonOn(); T.freeAt = P ? P.match.journal.length : 0; }
 	function derail(why) {
+		letGo();
 		T.mode = "free"; T.page = 0; T.notice = why || "table";
 		remember();
 		T.view = "";
 		sync();
 	}
 	function finishGuide(byChoice) {
+		letGo();
 		T.mode = "free"; T.page = 0;
 		core.setTutor({ done: core.tutor().done || Date.now() });
 		remember();
@@ -819,6 +825,7 @@ function install(App) {
 			if (note) note.remove();
 			if (!complete) { App.battleEnd(true); core.setTutor({ cur: null }); App.toast("上次的进度接不上了，从头开始", 3000); start(true); return; }
 			T.mode = saved ? saved.mode : "guide"; T.page = saved ? saved.page : 0; T.stepAt = journal ? journal.length : 0; T.tips = saved ? saved.tips.slice() : []; T.notice = "";
+			T.freeAt = saved && saved.mode === "free" ? (Number.isInteger(saved.freeAt) ? saved.freeAt : (journal ? journal.length : 0)) : null;
 			T.view = ""; T.fpKey = ""; T.fpOk = true; T.lost = 0; T.revealFor = ""; T.sheetAt = null;
 			remember();
 			tick();
@@ -827,8 +834,9 @@ function install(App) {
 	// where the lesson stands, for the home screen and the settings
 	function status() {
 		const t = core.tutor(), P = lessonOn();
-		const cur = P ? { journal: P.match.journal, mode: T.mode } : t.cur;
-		return { done: t.done, skip: t.skip, going: !!cur, guided: cur ? cur.mode === "guide" : false, step: cur ? Math.min(cur.journal.length, STEPS_N) : 0, steps: STEPS_N };
+		const cur = P ? { journal: P.match.journal, mode: T.mode, freeAt: T.mode === "free" ? freeFrom(P.match) : null } : t.cur;
+		return { done: t.done, skip: t.skip, going: !!cur, guided: cur ? cur.mode === "guide" : false, step: cur ? Math.min(cur.journal.length, STEPS_N) : 0, steps: STEPS_N,
+			freeAt: cur && cur.mode === "free" && Number.isInteger(cur.freeAt) ? cur.freeAt : null };
 	}
 	// called by the table after every input of the player
 	function save(m) {

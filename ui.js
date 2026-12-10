@@ -61,6 +61,7 @@ const ICONS = {
 	cap: "M2.5 9.5L12 5l9.5 4.5L12 14zM6.5 11.5V16c1.5 1.4 3.4 2 5.5 2s4-.6 5.5-2v-4.5M21.5 9.5v5",
 	target: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15z",
 	drop: "M12 3.5s6 6.3 6 10.6a6 6 0 0 1-12 0c0-4.3 6-10.6 6-10.6zM9 14.5a3 3 0 0 0 3 3",
+	undo: "M8.5 5.5L4 10l4.5 4.5M4 10h9.5a5.5 5.5 0 0 1 0 11H10",
 };
 function icon(name, cls) {
 	const s = document.createElementNS(NS, "svg");
@@ -322,6 +323,8 @@ App.confirm = function (text, okLabel, danger, title) {
 	});
 };
 const toasts = document.getElementById("toasts");
+// the notes that have had their say are taken away - not one that waits for a tap (the offer of a new version)
+App.clearToasts = function () { for (const t of Array.from(toasts.children)) if (!t.dataset.keep) t.remove(); };
 App.toast = function (text, ms, kind) {
 	const t = h("div", { class: "toast" + (kind ? " toast-" + kind : ""), text: text });
 	toasts.appendChild(t);
@@ -712,6 +715,7 @@ function importBackup() {
 // ------------------------------------------------------------------ start
 App.offerUpdate = function (apply) {
 	const t = App.toast("有新版本，点这里更新", 15000, "act");
+	t.dataset.keep = "1";
 	t.addEventListener("click", function () { apply(); });
 };
 App.start = function (o) {

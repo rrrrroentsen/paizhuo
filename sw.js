@@ -1,6 +1,6 @@
 // 牌桌 · service worker: keeps the app usable offline and remembers card pictures already seen.
 "use strict";
-const VERSION = "1.6.0";
+const VERSION = "1.7.0";
 const SHELL = "ptcgtable-shell-" + VERSION;
 const IMG = "ptcgtable-img";
 const IMG_MAX = 300;                       // pictures kept on the device (about 0.3 MB each)
