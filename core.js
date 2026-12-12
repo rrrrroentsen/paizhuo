@@ -1,12 +1,13 @@
 // 牌桌 · core — everything that is not DOM: data pack, storage, decks, printings and the match controller
 // that lets one human play against the ported AI. Runs in the browser and in Node (for tests).
+if (typeof T === "undefined" && typeof require === "function") require("./i18n.js");      // Node (the tests); the browser has loaded i18n.js before this file
 (function (root, factory) {
 	if (typeof module === "object" && module.exports) module.exports = factory();
 	else root.PTCG = factory();
 })(typeof self !== "undefined" ? self : this, function () {
 "use strict";
 
-const VERSION = "1.8.0";
+const VERSION = "1.10.0";
 const STORE_PREFIX = "ptcgtable:v1:";
 // pilot.js: the general play style for decks that have none of their own
 const PilotLib = (typeof module === "object" && module.exports) ? require("./pilot.js") : (typeof self !== "undefined" ? self.PTCGPilot : null);
@@ -138,6 +139,7 @@ function create(opts) {
 	let ownEffects = null;
 	function own() {
 		if (ownEffects) return ownEffects;
+		// lang: off - these classes speak like the engine (in Chinese); what they say is put into the language in use where it is shown
 		// "Flip a coin until you get tails. This attack does N more damage for each heads." The engine's class for
 		// one flip adds its bonus the same way.
 		class FlipUntilTailsBonus extends C.AttackCoinFlipBonusDamage {
@@ -198,6 +200,7 @@ function create(opts) {
 			}
 			get_description() { return "抛掷1次硬币如果为正面，则选择自己牌库中的1张宝可梦，在给对手看过之后，加入手牌。并重洗牌库。"; }
 		}
+		// lang: on
 		ownEffects = { FlipUntilTailsBonus: FlipUntilTailsBonus, CoinDraw: CoinDraw, HealActive: HealActive, CoinSearchPokemon: CoinSearchPokemon };
 		return ownEffects;
 	}
@@ -222,7 +225,7 @@ function create(opts) {
 	const isTera = C.CardData.prototype.is_tera_pokemon;
 	C.CardData.prototype.is_tera_pokemon = function () {
 		if (!autoCards[String(this.effect_id)]) return isTera.call(this);
-		return !!this.is_pokemon() && (String(this.ancient_trait) === "Tera" || String(this.mechanic) === "Tera" || !!this.has_tag("Tera") || !!this.has_tag("Terastal") || !!this.has_tag("太晶"));
+		return !!this.is_pokemon() && (String(this.ancient_trait) === "Tera" || String(this.mechanic) === "Tera" || !!this.has_tag("Tera") || !!this.has_tag("Terastal") || !!this.has_tag(Z("太晶")));
 	};
 	// trainer cards are registered once, when a table's effect processor is set up
 	const registerAll = C.EffectRegistry.register_all;
@@ -297,13 +300,130 @@ function create(opts) {
 	}
 	const zhKeys = Object.keys(ZH).sort((a, b) => b.length - a.length);
 	const zhRe = zhKeys.length ? new RegExp("(^|[^A-Za-z])(" + zhKeys.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")(?![A-Za-z])", "g") : null;
-	core.zhText = function (t) {
+	const zhText = function (t) {
 		if (!zhRe || typeof t !== "string" || !/[A-Za-z]/.test(t)) return t;
 		return t.replace(zhRe, function (m, pre, key) { return pre + ZH[key]; });
 	};
-	core.zhName = function (t) { return ZH[t] || t; };
 	core.zhDict = ZH;
-	core.card = function (uid) { return displayCards[uid] || data.cards[uid] || null; };          // for display
+
+	// ------------------------------------------------------------ other languages
+	// Inside the rules engine everything stays as it is (Chinese). For the screen, a card is what cards-en.json or
+	// cards-ja.json says it is in the language in use: its name, its attacks and Abilities, its text, and for each
+	// Chinese printing the printing of that language with the same picture. A card that has no version in that
+	// language is shown in Chinese, as before.
+	const LANG = (typeof T === "function" && T.lang !== "zh" && data.cardsLang && data.cardsLang.lang === T.lang && data.cardsLang.v === 1) ? T.lang : "zh";
+	const pack = LANG === "zh" ? null : data.cardsLang;
+	const langCards = Object.create(null);                 // uid -> the card as the screen shows it in that language
+	// what the engine calls something -> what the screen calls it: names of cards, attacks and Abilities, whole texts.
+	// One Chinese name is one name over there for every card name and Ability, and for all but a handful of attacks
+	// (电击 is Thunder Shock on ten cards and Static Shock on one). For those the commoner one is taken - unless the
+	// cards at hand say which is meant: see core.nameScope below.
+	const SHOW = new Map();
+	const TWO_NAMES = new Set();                           // the attack names that are more than one name over there
+	const scoped = new Map();                              // of those: what the cards at hand call them
+	if (pack) {
+		const votes = new Map();
+		const attackNames = new Set();
+		const vote = function (from, to) {
+			from = String(from || ""); to = String(to || "");
+			if (!from || !to || from === to) return;
+			let v = votes.get(from);
+			if (!v) votes.set(from, v = new Map());
+			v.set(to, (v.get(to) || 0) + 1);
+		};
+		for (const uid of cardIds) {
+			const e = pack.cards[uid];
+			if (!e) continue;
+			const raw = data.cards[uid], zc = displayCards[uid] || raw;
+			const over = function (list, there, attacks) {
+				return (list || []).map(function (a, i) {
+					const x = there && there[i];
+					if (!x) return a;
+					vote(a.name, x[0]);
+					if (attacks) attackNames.add(String(a.name || ""));
+					if (a.text && x[1]) vote(a.text, x[1]);
+					return Object.assign({}, a, { name: x[0], text: x[1] });
+				});
+			};
+			const out = Object.assign({}, zc, { name: e[0], attacks: over(zc.attacks, e[1], true), abilities: over(zc.abilities, e[2], false), zh_name: zc.name, engine_name: raw.name, lang: LANG });
+			if (!zc.attacks) delete out.attacks;
+			if (!zc.abilities) delete out.abilities;
+			// (a Pokémon's description is its attacks and Abilities once more, in Chinese: nothing shows it, and it is left out)
+			out.description = zc.card_type !== "Pokemon" ? String(e[3] || "").replace(/\n+/g, "\n\n") : "";
+			if (zc.evolves_from) out.evolves_from = e[4] || (pack.species && pack.species[zc.evolves_from]) || zc.evolves_from;
+			vote(raw.name, e[0]);
+			vote(zc.name, e[0]);
+			if (zc.card_type !== "Pokemon" && zc.description && e[3]) vote(String(zc.description).trim(), out.description);
+			langCards[uid] = out;
+		}
+		for (const zh of Object.keys(pack.species || {})) if (!votes.has(zh)) vote(zh, pack.species[zh]);
+		votes.forEach(function (v, from) {
+			let best = "", n = -1;
+			v.forEach(function (count, to) { if (count > n || (count === n && to < best)) { best = to; n = count; } });
+			SHOW.set(from, best);
+			if (v.size > 1 && attackNames.has(from)) TWO_NAMES.add(from);
+		});
+		// a Pokémon it evolves from that the card's own entry and the list of species do not name (洗翠 索罗亚): as the card of that name is called
+		for (const uid of Object.keys(langCards)) { const lc = langCards[uid]; if (lc.evolves_from && hasCjk(lc.evolves_from) && SHOW.has(lc.evolves_from)) lc.evolves_from = SHOW.get(lc.evolves_from); }
+		// what the built-in decks and the preconstructed products are called (lang-xx.js has them from data/lang/names.json)
+		const named = (T.pack && T.pack.names) || {};
+		for (const zh of Object.keys(named)) if (!SHOW.has(zh)) SHOW.set(zh, named[zh]);
+	}
+	core.cardLang = LANG;                                  // "zh", or the language the cards are shown in
+	// Text for the screen. Chinese: the few English names the engine has come out in Chinese. Another language: a name
+	// or a text the cards of that language have comes out as it stands there; what the engine says in sentences is
+	// put into that language by say.js (core.sayHook); anything else stays as it is.
+	core.sayHook = null;
+	// the name of a card, an attack or an Ability in the language in use (undefined: none that is known)
+	const nameIn = function (t) { const s = scoped.size ? scoped.get(t) : undefined; return s !== undefined ? s : SHOW.get(t); };
+	core.nameIn = nameIn;
+	core.zhText = function (t) {
+		if (LANG === "zh") return zhText(t);
+		if (typeof t !== "string" || !hasCjk(t)) return t;
+		const direct = nameIn(t);
+		if (direct !== undefined) return direct;
+		const inner = t.trim();
+		const hit = inner !== t ? nameIn(inner) : undefined;
+		if (hit !== undefined) return t.replace(inner, hit);
+		return core.sayHook ? core.sayHook(t) : t;
+	};
+	core.zhName = function (t) { return LANG === "zh" ? (ZH[t] || t) : (nameIn(t) || ZH[t] || t); };
+	core.shownMap = SHOW;
+	// The cards at hand - the two decks of a match (a Match says so when it is made). An attack name that is two
+	// names over there is shown as these cards have it, where all of them that have such an attack agree; where
+	// they do not, or with no cards at hand (null), the commoner name stays. What the record of a match, a panel or
+	// an animation says about an attack then agrees with what stands on the card. core.nameEpoch counts the changes:
+	// say.js forgets what it has worked out when it sees another number.
+	core.nameEpoch = 0;
+	core.twoNames = function () { return Array.from(TWO_NAMES); };
+	core.nameScope = function (uids) {
+		const now = new Map();
+		if (TWO_NAMES.size && uids) {
+			const said = new Map();
+			for (const uid of uids) {
+				const lc = langCards[uid];
+				if (!lc || !lc.attacks) continue;
+				const zc = displayCards[uid] || data.cards[uid];
+				(zc.attacks || []).forEach(function (a, i) {
+					if (!TWO_NAMES.has(a.name) || !lc.attacks[i]) return;
+					let s = said.get(a.name);
+					if (!s) said.set(a.name, s = new Set());
+					s.add(lc.attacks[i].name);
+				});
+			}
+			said.forEach(function (s, from) { if (s.size === 1) now.set(from, Array.from(s)[0]); });
+		}
+		let same = now.size === scoped.size;
+		if (same) now.forEach(function (to, from) { if (scoped.get(from) !== to) same = false; });
+		if (same) return;
+		scoped.clear();
+		now.forEach(function (to, from) { scoped.set(from, to); });
+		core.nameEpoch++;
+	};
+	core.card = function (uid) { return langCards[uid] || displayCards[uid] || data.cards[uid] || null; };          // for display
+	// the same card with its Chinese words, whatever the language (what the deck guides and the lesson are written against)
+	core.zhCard = function (uid) { return displayCards[uid] || data.cards[uid] || null; };
+	core.hasLang = function (uid) { return LANG === "zh" || !!langCards[uid]; };
 	core.rawCard = function (uid) { return data.cards[uid] || null; };                               // as the engine has it
 	core.uidOf = function (entry) { return entry.set_code + "_" + entry.card_index; };
 	const preconById = {};
@@ -329,7 +449,7 @@ function create(opts) {
 		return out;
 	};
 	function summary(d, kind) {
-		const s = { id: Number(d.id), name: d.deck_name || ("卡组 " + d.id), kind, total: 0, pokemon: 0, trainer: 0, energy: 0, date: d.import_date || "", env: "" };
+		const s = { id: Number(d.id), name: d.deck_name || (T("卡组 {0}", d.id)), kind, total: 0, pokemon: 0, trainer: 0, energy: 0, date: d.import_date || "", env: "" };
 		for (const e of d.cards || []) {
 			const n = Number(e.count) || 0;
 			s.total += n;
@@ -348,21 +468,31 @@ function create(opts) {
 		if (!d) return [];
 		return (d.cards || []).map((e) => { const uid = core.uidOf(e); return { uid, count: Number(e.count) || 0, card: core.card(uid), entry: e }; });
 	};
+	// What is wrong with a deck (nothing: []). The sentences are the engine's own, in Chinese - they are put into the
+	// language in use where they are shown, like everything the engine says - except the one about too many copies:
+	// the engine counts copies by the name in its data, and a few cards are in the data twice (once under the English
+	// name), so that count is made here instead, by the card's Chinese name whatever the language (a deck must not
+	// be in order in one language and out of order in another), and said with the name the card is shown under.
+	const COPIES_SAID = new RegExp("^" + Z("「") + "[\\s\\S]*" + Z("」数量为 ") + "\\d+" + Z(" 张，超过上限 4 张") + "$");
 	core.validateDeck = function (deckJson) {
 		const deck = C.DeckData.from_dict(GD.fromJS(deckJson));
-		const msgs = Array.from(db.validate_deck(deck) || []).map(String);
-		// The engine counts copies by the name in its data, and a few cards are in the data twice (once under the
-		// English name). The limit of 4 goes by the card's name, so count again by the name the card is shown under.
-		const byName = Object.create(null);
+		const msgs = Array.from(db.validate_deck(deck) || []).map(String).filter((m) => !COPIES_SAID.test(m));
+		const byName = Object.create(null), shownAs = Object.create(null);
 		for (const e of (deckJson && deckJson.cards) || []) {
-			const c = core.card(core.uidOf(e));
-			if (!c || c.card_type === "Basic Energy") continue;
-			byName[c.name] = (byName[c.name] || 0) + (Number(e.count) || 0);
+			const uid = core.uidOf(e), zc = core.zhCard(uid);
+			if (!zc || zc.card_type === "Basic Energy") continue;
+			byName[zc.name] = (byName[zc.name] || 0) + (Number(e.count) || 0);
+			shownAs[zc.name] = core.card(uid).name;
 		}
-		for (const n of Object.keys(byName)) {
-			if (byName[n] > 4 && !msgs.some((m) => core.zhText(m).indexOf("\u300c" + n + "\u300d") >= 0)) msgs.push("\u300c" + n + "\u300d\u6570\u91cf\u4e3a " + byName[n] + " \u5f20\uff0c\u8d85\u8fc7\u4e0a\u9650 4 \u5f20");
-		}
+		for (const n of Object.keys(byName)) if (byName[n] > 4) msgs.push(T("「{0}」数量为 {1} 张，超过上限 4 张", shownAs[n], byName[n]));
 		return msgs;
+	};
+	// how many copies of a card's name a list of deck entries holds (by the Chinese name, as above)
+	core.copiesOf = function (cards, uid) {
+		const zc = core.zhCard(uid), name = zc ? zc.name : null;
+		let n = 0;
+		for (const e of cards || []) { const z = core.zhCard(core.uidOf(e)); if (z && z.name === name) n += Number(e.count) || 0; }
+		return n;
 	};
 	core.nextUserDeckId = function () {
 		let id = USER_DECK_BASE + 1;
@@ -398,7 +528,7 @@ function create(opts) {
 		if (!src) return 0;
 		const d = JSON.parse(JSON.stringify(src));
 		d.id = core.nextUserDeckId();
-		d.deck_name = name || ((src.deck_name || "卡组") + " · 副本");
+		d.deck_name = name || (T("{0} · 副本", src.deck_name || T("卡组")));
 		d.source_url = "";
 		const newId = core.saveUserDeck(d);
 		const skins = store.get("skins", {});
@@ -423,7 +553,7 @@ function create(opts) {
 			const c = data.cards[uid];
 			if (filter && !filter(c, uid)) continue;
 			if (q) {
-				const hay = ((c.name || "") + " " + (c.name_zh || "") + " " + (c.name_en || "") + " " + uid).toLowerCase();
+				const hay = ((c.name || "") + " " + (c.name_zh || "") + " " + (c.name_en || "") + " " + (langCards[uid] ? langCards[uid].name : "") + " " + uid).toLowerCase();
 				if (hay.indexOf(q) < 0) continue;
 			}
 			out.push(uid);
@@ -450,9 +580,85 @@ function create(opts) {
 	};
 	core.printInfo = function (p) {
 		const col = P.collections[String(p[0])] || ["", "", ""];
-		return { ref: [p[0], p[1]], number: p[2] || "", rarity: p[3] || "", code: col[0], collection: col[1], date: col[2], rank: rarityRank(p[3]) };
+		// code: the product the picture is filed under; set: the product the card itself belongs to (prints.json
+		// names it only where it is another one - a printing of "收集啦151 聚" is a card of 151C)
+		return { ref: [p[0], p[1]], number: p[2] || "", rarity: p[3] || "", code: col[0], set: p[4] || col[0], collection: col[1], date: col[2], rank: rarityRank(p[3]) };
 	};
 	core.rarityRank = rarityRank;
+	// The printing of the language in use that stands for a Chinese printing of a card:
+	//   { index, set, name, number, no, rarity, same, like, small, large }
+	//   same: it shows the same picture as the Chinese printing (else it is that language's regular printing of the
+	//   card); like: a Chinese printing that does show its picture - the one asked about when same, else another one
+	//   or null; small / large: the addresses of its picture; index: which of the card's printings over there it is.
+	// null in Chinese, and for a card or a printing that has no version in that language.
+	function langGroup(uid) {
+		if (!pack) return null;
+		const at = P.cards[uid];
+		const g = at ? pack.groups[String(at[0])] : null;
+		return g ? { g: g, group: P.groups[at[0]], first: at[1] } : null;
+	}
+	function langEntry(lg, j, i, same) {
+		const r = lg.g[0][j], st = pack.sets[r[0]] || ["", ""];
+		const path = String(r[3]).split("/").map(encodeURIComponent).join("/");
+		let like = null;
+		if (same) like = [lg.group[i][0], lg.group[i][1]];
+		else for (let k = 0; k < lg.group.length; k++) if (lg.g[1][k] === j) { like = [lg.group[k][0], lg.group[k][1]]; break; }
+		// 109/091, as the card itself has it (the lists leave the zeros of the total out)
+		const total = r[2] && /^\d+$/.test(r[1]) && /^\d+$/.test(r[2]) ? String(r[2]).padStart(String(r[1]).length, "0") : r[2];
+		return { index: j, set: st[0], name: st[1], number: r[1] + (total ? "/" + total : ""), no: r[1], rarity: r[4] || "", same: same, like: like,
+			small: pack.pic.base + path + pack.pic.small, large: pack.pic.base + path + pack.pic.large };
+	}
+	core.langPrint = function (uid, ref) {
+		const lg = ref ? langGroup(uid) : null;
+		if (!lg) return null;
+		let i = -1;
+		for (let k = 0; k < lg.group.length; k++) if (lg.group[k][0] === ref[0] && lg.group[k][1] === ref[1]) { i = k; break; }
+		const x = i < 0 ? null : lg.g[1][i];
+		if (x === null || x === undefined) return null;
+		return langEntry(lg, x >= 0 ? x : -x - 1, i, x >= 0);
+	};
+	// The printings a card has in the language in use, in the order of the Chinese ones (rarest first), each with the
+	// Chinese printing that is stored when it is chosen: one that shows the same picture (the card's first printing
+	// if that is one of them); where no Chinese printing shows it, the first one it is shown for.
+	// [] in Chinese and for a card that has no version in that language.
+	core.langPrintsOf = function (uid) {
+		const lg = langGroup(uid);
+		if (!lg) return [];
+		const n = lg.g[0].length, rep = new Array(n).fill(-1), exact = new Array(n).fill(false);
+		const order = [];
+		if (lg.first >= 0 && lg.first < lg.group.length) order.push(lg.first);
+		for (let i = 0; i < lg.group.length; i++) if (i !== lg.first) order.push(i);
+		for (const i of order) {
+			const x = lg.g[1][i];
+			if (x === null || x === undefined) continue;
+			const j = x >= 0 ? x : -x - 1;
+			if (x >= 0 && !exact[j]) { rep[j] = i; exact[j] = true; }
+			else if (rep[j] < 0) rep[j] = i;
+		}
+		const out = [];
+		for (let j = 0; j < n; j++) if (rep[j] >= 0) out.push({ at: rep[j], ref: [lg.group[rep[j]][0], lg.group[rep[j]][1]], lp: langEntry(lg, j, rep[j], exact[j]) });
+		// rarest first, as the Chinese printings are; a printing no Chinese one shows comes after those
+		out.sort(function (a, b) { return (a.lp.same ? 0 : 1) - (b.lp.same ? 0 : 1) || lowest(lg, a.lp.index) - lowest(lg, b.lp.index); });
+		return out.map(function (e) { return { ref: e.ref, lp: e.lp }; });
+	};
+	function lowest(lg, j) {
+		for (let k = 0; k < lg.group.length; k++) { const x = lg.g[1][k]; if (x === j || x === -j - 1) return k; }
+		return lg.group.length;
+	}
+	// Are the cards' pictures those of the language in use? (They are unless the player keeps the Chinese ones.)
+	core.langPics = function () { return !!pack && core.prefs().zhPics !== true; };
+	// May those pictures be asked for in the way that lets the tool keep them on the device? (cards-xx.json says
+	// whether the site they stand on is one that other tools are meant to read from; ui.js finds out if it is not.)
+	core.langPicCors = !!(pack && pack.pic && pack.pic.cors === true);
+	// A site that turned out not to allow that is asked plainly from the start for a week: without this note every
+	// visit would find it out anew, with two requests for each of the first pictures. (A week, not for ever: the
+	// site may change its mind. The note is for one language and is no setting: it is not part of a backup.)
+	const PLAIN_FOR = 7 * 24 * 3600 * 1000;
+	core.langPicPlain = function () {
+		const n = store.get("langpic", null), now = Date.now();
+		return !!n && n.lang === LANG && n.plain === true && Number(n.t) <= now && now - Number(n.t) < PLAIN_FOR;
+	};
+	core.noteLangPicPlain = function () { if (LANG !== "zh") store.set("langpic", { lang: LANG, plain: true, t: Date.now() }); };
 	function findPrint(uid, ref) {
 		if (!ref) return null;
 		for (const p of core.printsOf(uid)) if (p[0] === ref[0] && p[1] === ref[1]) return p;
@@ -514,16 +720,39 @@ function create(opts) {
 	};
 	const DEFAULT_IMG_BASE = IMG_REPO + (data.meta && data.meta.img_rev ? String(data.meta.img_rev) : "main") + "/";
 	core.DEFAULT_IMG_BASE = DEFAULT_IMG_BASE;
+	// A larger picture of a card, for looking at it on its own (inspect.js): asked for only when the player has
+	// switched that on (hd), at an address made from this pattern - {set} is the code of the card's set, {no} its
+	// number. The pattern is the one the original project takes its pictures from, a card database kept by players.
+	const HD_URL = "https://tcg.mik.moe/static/img/{set}/{no}.png";
+	core.HD_URL = HD_URL;
+	// Is this a pattern such a picture may be asked for at? https, with both places to fill in after the host's
+	// name (a computer's own address may be plain http: that is where somebody tries out a copy of their own).
+	core.hdUrlOk = function (v) {
+		return typeof v === "string" && v.length <= 300 && /^(?:https:\/\/[A-Za-z0-9.\-]+(?::\d{1,5})?|http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?)\/[^\s"'<>\\]*$/.test(v) && v.indexOf("{set}") > 0 && v.indexOf("{no}") > 0;
+	};
+	const LANGS = ["en", "zh", "ja"];
 	core.prefs = function () {
-		const p = Object.assign({ imgBase: DEFAULT_IMG_BASE, images: true, aiSpeed: 1, lastPlayerDeck: 9900005, lastAiDeck: 9900001, first: "coin", confirmEnd: true, vibrate: false, level: 3 }, store.get("prefs", {}));
+		const p = Object.assign({ imgBase: DEFAULT_IMG_BASE, images: true, aiSpeed: 1, lastPlayerDeck: 9900005, lastAiDeck: 9900001, first: "coin", confirmEnd: true, vibrate: false, level: 3, hd: false, hdUrl: HD_URL }, store.get("prefs", {}));
 		if ([1, 2, 3, 4].indexOf(p.level) < 0) p.level = 3;
 		// any revision of the dataset itself follows this build's revision; only a mirror somebody typed in is kept
 		if (!p.imgBase || isDatasetBase(p.imgBase)) p.imgBase = DEFAULT_IMG_BASE;
+		if (p.hd !== true) p.hd = false;
+		if (!core.hdUrlOk(p.hdUrl)) p.hdUrl = HD_URL;
+		if (LANGS.indexOf(p.lang) < 0) delete p.lang;                          // no language chosen yet: there is no default to store
+		if (p.zhPics !== true) delete p.zhPics;                                // the Chinese pictures in another language: only where chosen
 		return p;
 	};
+	// The language chosen on this device; "" when none was chosen yet (the tool then starts in English, see boot.js).
+	// It takes effect when the page is loaded: the words of a language come in before the interface is built.
+	core.LANGS = LANGS;
+	core.lang = function () { const p = store.get("prefs", {}) || {}; return LANGS.indexOf(p.lang) >= 0 ? p.lang : ""; };
 	core.setPrefs = function (patch) {
 		const p = Object.assign(core.prefs(), patch);
 		if (!p.imgBase || isDatasetBase(p.imgBase)) delete p.imgBase;          // the default is never stored: it changes together with the data
+		if (p.hd !== true) delete p.hd;                                        // off is what a device that never chose has
+		if (!core.hdUrlOk(p.hdUrl) || p.hdUrl === HD_URL) delete p.hdUrl;      // the default is never stored either
+		if (LANGS.indexOf(p.lang) < 0) delete p.lang;
+		if (p.zhPics !== true) delete p.zhPics;
 		store.set("prefs", p);
 		return core.prefs();
 	};
@@ -836,7 +1065,7 @@ function create(opts) {
 		return { app: "ptcgtable", version: VERSION, exported: new Date().toISOString(), userdecks: store.get("userdecks", {}), skins: store.get("skins", {}), prefs: store.get("prefs", {}), records: store.get("records", []), progress: core.progressAll(), mat: core.mats(), notes: core.notes(), back: core.back() };
 	};
 	core.importBackup = function (obj, mode) {
-		if (!obj || obj.app !== "ptcgtable" || typeof obj.userdecks !== "object") throw new Error("不是这个工具的备份文件");
+		if (!obj || obj.app !== "ptcgtable" || typeof obj.userdecks !== "object") throw new Error(T("不是这个工具的备份文件"));
 		const clean = (v, fb) => (v && typeof v === "object" ? JSON.parse(JSON.stringify(v)) : fb);
 		const decks = clean(obj.userdecks, {});
 		const safeDecks = Object.create(null);
@@ -851,7 +1080,7 @@ function create(opts) {
 				if (!data.cards[uid]) continue;
 				cards.push(core.makeEntry(uid, Math.max(1, Math.min(60, Math.floor(Number(e.count)) || 1))));
 			}
-			safeDecks[k] = { id: Number(k), deck_name: String(d.deck_name || ("卡组 " + k)).slice(0, 60), cards, total_cards: cards.reduce((s, e) => s + e.count, 0), deck_code: "", import_date: String(d.import_date || "").slice(0, 40), source_url: "", strategy: "", variant_name: "", updated_at: Number(d.updated_at) || 0 };
+			safeDecks[k] = { id: Number(k), deck_name: String(d.deck_name || (T("卡组 {0}", k))).slice(0, 60), cards, total_cards: cards.reduce((s, e) => s + e.count, 0), deck_code: "", import_date: String(d.import_date || "").slice(0, 40), source_url: "", strategy: "", variant_name: "", updated_at: Number(d.updated_at) || 0 };
 		}
 		const skinsIn = clean(obj.skins, {});
 		const safeSkins = Object.create(null);
@@ -864,7 +1093,7 @@ function create(opts) {
 			}
 			safeSkins[dk] = o;
 		}
-		const recs = Array.isArray(obj.records) ? obj.records.slice(0, 300).filter((r) => r && typeof r === "object").map((r) => ({ t: Number(r.t) || 0, me: Number(r.me) || 0, ai: Number(r.ai) || 0, meName: String(r.meName || "").slice(0, 60), aiName: String(r.aiName || "").slice(0, 60), win: !!r.win, turns: Number(r.turns) || 0, reason: String(r.reason || "").slice(0, 80), first: !!r.first, level: recLevel(r) })) : [];
+		const recs = Array.isArray(obj.records) ? obj.records.slice(0, 300).filter((r) => r && typeof r === "object").map((r) => Object.assign({ t: Number(r.t) || 0, me: Number(r.me) || 0, ai: Number(r.ai) || 0, meName: String(r.meName || "").slice(0, 60), aiName: String(r.aiName || "").slice(0, 60), win: !!r.win, turns: Number(r.turns) || 0, reason: String(r.reason || "").slice(0, 80), first: !!r.first, level: recLevel(r) }, typeof r.raw === "string" ? { raw: r.raw.slice(0, 80) } : {})) : [];
 		// colours: from the backup itself, or (a backup of the version without colours) from its records
 		let prog = cleanProgress(obj.progress);
 		if (!obj.progress || typeof obj.progress !== "object") {
@@ -902,6 +1131,8 @@ function create(opts) {
 			const p = {};
 			if (typeof obj.prefs.imgBase === "string" && /^https:\/\/[A-Za-z0-9.\-]+\/[^\s"'<>]*$/.test(obj.prefs.imgBase) && !isDatasetBase(obj.prefs.imgBase)) p.imgBase = obj.prefs.imgBase;
 			if (typeof obj.prefs.images === "boolean") p.images = obj.prefs.images;
+			if (obj.prefs.hd === true) p.hd = true;
+			if (core.hdUrlOk(obj.prefs.hdUrl) && obj.prefs.hdUrl !== HD_URL) p.hdUrl = obj.prefs.hdUrl;
 			if ([0, 1, 2].indexOf(obj.prefs.aiSpeed) >= 0) p.aiSpeed = obj.prefs.aiSpeed;
 			if (["coin", "me", "ai"].indexOf(obj.prefs.first) >= 0) p.first = obj.prefs.first;
 			if (typeof obj.prefs.confirmEnd === "boolean") p.confirmEnd = obj.prefs.confirmEnd;
@@ -912,6 +1143,9 @@ function create(opts) {
 			if (hexOk(obj.prefs.themeAcc)) p.themeAcc = obj.prefs.themeAcc;
 			if (THEMES.indexOf(obj.prefs.theme) >= 0 && obj.prefs.theme !== "dark" && (obj.prefs.theme !== "custom" || p.themeBg)) p.theme = obj.prefs.theme;
 			for (const k of ["lastPlayerDeck", "lastAiDeck"]) if (Number.isInteger(obj.prefs[k]) && obj.prefs[k] >= 0) p[k] = obj.prefs[k];
+			// the language belongs to whoever is looking at this device, not to the data: a backup never changes it
+			if (core.lang()) p.lang = core.lang();
+			if (core.prefs().zhPics === true) p.zhPics = true;                    // ... and so does which pictures go with it
 			store.set("prefs", p);
 		}
 		// table backgrounds: the choices and the descriptions of the player's pictures. The pictures themselves are
@@ -944,8 +1178,12 @@ function create(opts) {
 		return { decks: Object.keys(safeDecks).length, records: recs.length, mats: core.mats().imgs.map((im) => im.id), notes: Object.keys(notesIn).length, back: backTaken };
 	};
 	core.clearAll = function () {
+		const lang = core.lang();
 		for (const k of Object.keys(userDecks)) { try { db.delete_deck(Number(k)); } catch (e) { /* ignore */ } delete userDecks[k]; }
-		for (const k of ["userdecks", "skins", "prefs", "records", "current", "progress", "mat", "tutor", "look", "notes", "back"]) store.remove(k);
+		for (const k of ["userdecks", "skins", "prefs", "records", "current", "progress", "mat", "tutor", "look", "notes", "back", "langpic"]) store.remove(k);
+		// The language stays (and nothing else of the settings): it belongs to whoever is looking at this device, not
+		// to the data - a tool that has just deleted everything must not come back in a language its owner did not choose.
+		if (lang) store.set("prefs", { lang: lang });
 	};
 
 	// ------------------------------------------------------------ which AI pilot a deck gets
@@ -1362,6 +1600,8 @@ function makeMatchClass(core) {
 			this.chain = false;         // the inputs that follow belong to the action before them
 			this.gaveUp = false;
 			this.replaying = false;
+			// (another language: the cards of the two decks say what an attack with two names is called)
+			if (core.cardLang !== "zh") core.nameScope(core.deckEntries(this.opts.playerDeck).concat(core.deckEntries(this.opts.aiDeck)).map(function (e) { return e.uid; }));
 		}
 		on(fn) { this.listeners.push(fn); }
 		emit(ev) { for (const f of this.listeners) { try { f(ev); } catch (e) { /* listener errors never break the game */ } } }
@@ -1369,7 +1609,7 @@ function makeMatchClass(core) {
 		start() {
 			const db = core.db;
 			const d0 = db.get_deck(Number(this.opts.playerDeck)), d1 = db.get_deck(Number(this.opts.aiDeck));
-			if (!d0 || !d1) throw new Error("找不到卡组");
+			if (!d0 || !d1) throw new Error(T("找不到卡组"));
 			this.deckNames = [d0.deck_name, d1.deck_name];
 			// every source of randomness is derived from the match seed, so "replay this deal" really repeats it
 			let ent = (this.seed >>> 0) || 1;
@@ -1429,7 +1669,7 @@ function makeMatchClass(core) {
 		onCoin(heads) {
 			this.coinCount = (this.coinCount || 0) + 1;
 			const st = this.gsm.game_state;
-			const rec = { type: -1, kind: "coin", coin: heads, player: st ? st.current_player_index : -1, turn: st ? st.turn_number : 0, text: "\u6295\u5e01\uff1a" + (heads ? "\u6b63\u9762" : "\u53cd\u9762") };
+			const rec = { type: -1, kind: "coin", coin: heads, player: st ? st.current_player_index : -1, turn: st ? st.turn_number : 0, text: T("投币：{0}", heads ? T("\u6b63\u9762") : T("\u53cd\u9762")) };
 			this.pushLog(rec);
 		}
 		onAction(a) {
@@ -1677,21 +1917,21 @@ function makeMatchClass(core) {
 		describePrompt(kind) {
 			const br = this.bridge, d = br._dialog_data, st = this.gsm.game_state;
 			const me = st.players[HUMAN];
-			if (kind === "starting_player_choice") return { kind, title: "你赢了硬币，选择先攻还是后攻", options: [{ label: "我先攻", value: true }, { label: "我后攻", value: false }] };
+			if (kind === "starting_player_choice") return { kind, title: T("你赢了硬币，选择先攻还是后攻"), options: [{ label: T("我先攻"), value: true }, { label: T("我后攻"), value: false }] };
 			if (kind === "mulligan_extra_draw") {
 				const n = GD.int(d.$get("mulligan_count", 1));
-				return { kind, title: "对手起手没有基础宝可梦，重抽了 " + n + " 次。你可以多抽 " + n + " 张", count: n };
+				return { kind, title: T("对手起手没有基础宝可梦，重抽了 {0} 次。你可以多抽 {1} 张", n, n), count: n };
 			}
-			if (kind.indexOf("setup_active_") === 0) return { kind: "setup_active", title: "选择 1 只基础宝可梦放到战斗场", cards: Array.from(d.$get("basics", [])).map((c) => this.cardView(c)) };
-			if (kind.indexOf("setup_bench_") === 0) return { kind: "setup_bench", title: "可以再把基础宝可梦放到备战区（最多 5 只）", cards: Array.from(d.$get("cards", [])).map((c) => this.cardView(c)) };
-			if (kind === "take_prize") return { kind, title: "拿取 1 张奖赏卡", slots: me.get_prize_layout().map((c) => !!c) };
-			if (kind === "send_out") return { kind, title: "选择 1 只备战宝可梦派到战斗场", slots: me.bench.map((s) => this.slotView(s, false, HUMAN)).filter(Boolean) };
+			if (kind.indexOf("setup_active_") === 0) return { kind: "setup_active", title: T("选择 1 只基础宝可梦放到战斗场"), cards: Array.from(d.$get("basics", [])).map((c) => this.cardView(c)) };
+			if (kind.indexOf("setup_bench_") === 0) return { kind: "setup_bench", title: T("可以再把基础宝可梦放到备战区（最多 5 只）"), cards: Array.from(d.$get("cards", [])).map((c) => this.cardView(c)) };
+			if (kind === "take_prize") return { kind, title: T("拿取 1 张奖赏卡"), slots: me.get_prize_layout().map((c) => !!c) };
+			if (kind === "send_out") return { kind, title: T("选择 1 只备战宝可梦派到战斗场"), slots: me.bench.map((s) => this.slotView(s, false, HUMAN)).filter(Boolean) };
 			if (kind === "retreat_energy") {
-				return { kind, title: "选择撤退要弃掉的能量", cost: GD.int(d.$get("retreat_cost", 0)), energies: Array.from(d.$get("energy_options", [])).map((c) => this.cardView(c)), cancel: true };
+				return { kind, title: T("选择撤退要弃掉的能量"), cost: GD.int(d.$get("retreat_cost", 0)), energies: Array.from(d.$get("energy_options", [])).map((c) => this.cardView(c)), cancel: true };
 			}
-			if (kind === "retreat_bench") return { kind, title: "选择要换上来的备战宝可梦", slots: Array.from(d.$get("bench", [])).map((s) => this.slotView(s, false, HUMAN)).filter(Boolean), cancel: true };
+			if (kind === "retreat_bench") return { kind, title: T("选择要换上来的备战宝可梦"), slots: Array.from(d.$get("bench", [])).map((s) => this.slotView(s, false, HUMAN)).filter(Boolean), cancel: true };
 			if (kind === "heavy_baton_target" || kind === "exp_share_target") {
-				return { kind, title: String(d.$get("source_name", "")) + "：选择接收能量的备战宝可梦", slots: Array.from(d.$get("bench", [])).map((s) => this.slotView(s, false, HUMAN)).filter(Boolean),
+				return { kind, title: T("{0}：选择接收能量的备战宝可梦", String(d.$get("source_name", ""))), slots: Array.from(d.$get("bench", [])).map((s) => this.slotView(s, false, HUMAN)).filter(Boolean),
 					energies: Array.from(d.$get("source_energy", [])).map((c) => this.cardView(c)), count: GD.int(d.$get("count", 1)), optional: kind === "exp_share_target" };
 			}
 			if (kind === "effect_interaction") return this.describeStep(br._pending_effect_steps[br._pending_effect_step_index], "effect_interaction");
@@ -1700,10 +1940,10 @@ function makeMatchClass(core) {
 					if (kind === "bench_limit_cleanup" && br.$cleanup) this.multi = { kind, data: d, steps: br.$cleanup.steps, index: 0, ctx: br.$cleanup.ctx };
 					else this.multi = { kind, data: d, steps: Array.from(d.$get("steps", []) || []).filter((x) => GD.isDict(x)), index: 0, ctx: GD.dict() };
 				}
-				if (!this.multi.steps.length) return { kind, title: "\u7ee7\u7eed", mode: "pick", items: [], display: [], min: 0, max: 0, utility: [], readonly: true, cancel: false };
+				if (!this.multi.steps.length) return { kind, title: T("\u7ee7\u7eed"), mode: "pick", items: [], display: [], min: 0, max: 0, utility: [], readonly: true, cancel: false };
 				return this.describeStep(this.multi.steps[this.multi.index], kind);
 			}
-			return { kind, title: "需要选择（" + kind + "）", unknown: true };
+			return { kind, title: T("需要选择（{0}）", kind), unknown: true };
 		}
 
 		itemView(item, hidden) {
@@ -1728,8 +1968,8 @@ function makeMatchClass(core) {
 				if (src instanceof C.CardInstance) out.card = this.cardView(src);
 				return out;
 			}
-			if (item === true) return { t: "text", text: "\u662f" };
-			if (item === false) return { t: "text", text: "\u5426" };
+			if (item === true) return { t: "text", text: T("\u662f") };
+			if (item === false) return { t: "text", text: T("\u5426") };
 			return { t: "text", text: item == null ? "" : GD.str(item) };
 		}
 
@@ -1747,7 +1987,7 @@ function makeMatchClass(core) {
 			const own = kind === "effect_interaction" && actor === HUMAN && ["trainer", "play_stadium", "ability", "stadium", "attack", "granted_attack"].indexOf(effectKind) >= 0;
 			const cancelEmpty = kind === "effect_interaction" && !!GD.t(g("cancel_resolves_empty", false));
 			const p = {
-				kind, effectKind, actor, stepId: String(g("id", "")), title: String(g("title", "") || "\u8bf7\u9009\u62e9"), ui, scope, hidden,
+				kind, effectKind, actor, stepId: String(g("id", "")), title: String(g("title", "") || T("\u8bf7\u9009\u62e9")), ui, scope, hidden,
 				min: GD.int(g("min_select", 1)), max: GD.int(g("max_select", 1)),
 				cancel: (own && !!GD.t(g("allow_cancel", true))) || cancelEmpty, cancelEmpty,
 				source: (kind === "effect_interaction" && br._pending_effect_card) ? this.cardView(br._pending_effect_card) : null,
@@ -1755,7 +1995,7 @@ function makeMatchClass(core) {
 					let indices = [];
 					if (u.$has("selected_indices")) indices = Array.from(u.$get("selected_indices", []) || []).map(Number);
 					else if (GD.int(u.$get("index", -1)) >= 0) indices = [GD.int(u.$get("index", -1))];
-					return { label: String(u.$get("label", "\u7ee7\u7eed")), indices };
+					return { label: String(u.$get("label", T("\u7ee7\u7eed"))), indices };
 				}),
 				clickable: !!GD.t(g("card_click_selectable", true)),
 			};
@@ -2196,7 +2436,7 @@ function makeMatchClass(core) {
 			const gsm = this.gsm, st = gsm.game_state, ep = gsm.effect_processor, rv = gsm.rule_validator, me = st.players[HUMAN];
 			if (this.over) return "";
 			if (this.bridge.has_pending_prompt()) return "";
-			if (st.current_player_index !== HUMAN || st.phase !== C.GameState.GamePhase.MAIN) return "\u73b0\u5728\u4e0d\u662f\u4f60\u7684\u56de\u5408";
+			if (st.current_player_index !== HUMAN || st.phase !== C.GameState.GamePhase.MAIN) return T("\u73b0\u5728\u4e0d\u662f\u4f60\u7684\u56de\u5408");
 			const cd = card && card.card_data;
 			if (!cd) return "";
 			const type = String(cd.card_type);
@@ -2207,7 +2447,7 @@ function makeMatchClass(core) {
 					const r = type === "Supporter" ? (gsm._can_play_supporter_exception(HUMAN, card) ? "" : s(rv.get_play_supporter_unusable_reason(st, HUMAN, card, ep))) : s(rv.get_play_item_unusable_reason(st, HUMAN, card, ep));
 					if (r) return r;
 					const effect = ep.get_effect(cd.effect_id);
-					if (effect && !effect.can_execute(card, st)) return s(effect.get_unusable_reason(card, st)) || "\u73b0\u5728\u6ca1\u6709\u53ef\u4ee5\u751f\u6548\u7684\u5bf9\u8c61";
+					if (effect && !effect.can_execute(card, st)) return s(effect.get_unusable_reason(card, st)) || T("\u73b0\u5728\u6ca1\u6709\u53ef\u4ee5\u751f\u6548\u7684\u5bf9\u8c61");
 					return "";
 				}
 				if (type === "Stadium") return s(rv.get_play_stadium_unusable_reason(st, HUMAN, card, ep));
@@ -2237,9 +2477,9 @@ function makeMatchClass(core) {
 				if (r) return r;
 				const active = st.players[HUMAN].active_pokemon;
 				const cost = ep.get_effective_retreat_cost(active, st);
-				if (!rv.has_enough_energy_to_retreat(active, active.attached_energy, cost, ep, st)) return "\u80fd\u91cf\u4e0d\u591f\u652f\u4ed8\u64a4\u9000\u8d39\u7528\uff08\u9700\u8981 " + cost + " \u4e2a\uff09\u3002";
+				if (!rv.has_enough_energy_to_retreat(active, active.attached_energy, cost, ep, st)) return T("能量不够支付撤退费用（需要 {0} 个）。", cost);
 				return "";
-			} catch (e) { return "\u5f53\u524d\u65e0\u6cd5\u64a4\u9000\u3002"; }
+			} catch (e) { return T("\u5f53\u524d\u65e0\u6cd5\u64a4\u9000\u3002"); }
 		}
 
 		// act: one entry from legal(); returns true when the engine accepted it
@@ -2327,7 +2567,8 @@ function makeMatchClass(core) {
 
 		concede() {
 			if (this.over) return;
-			this.over = { winner: AI, reason: "你认输了" };
+			// (kept as the engine keeps its own reasons, in Chinese: say.js puts it into the language in use where it is shown)
+			this.over = { winner: AI, reason: Z("你认输了") };
 			this.gaveUp = true;
 		}
 		result() {

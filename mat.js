@@ -1,6 +1,7 @@
 // 牌桌 · table backgrounds: the ones this file draws itself (one per type colour, and plain ones), the pictures the
 // player adds, where those are kept, and the screens for choosing and adjusting a background.
 // The first half needs no page (Node can test it): where a picture goes in a box, and the drawings as plain data.
+if (typeof T === "undefined" && typeof require === "function") require("./i18n.js");      // Node (the tests); the browser has loaded i18n.js before this file
 (function (root, factory) {
 	if (typeof module === "object" && module.exports) module.exports = factory();
 	else root.PTCGMat = factory();
@@ -270,15 +271,15 @@ function solid(g, inner, outer) {
 }
 // "default" is the table as it always was; the stylesheet draws it, not this file.
 const PRESETS = [
-	{ key: "default", name: "默认", group: "plain" },
-	{ key: "graphite", name: "石墨", group: "plain" }, { key: "navy", name: "深蓝", group: "plain" }, { key: "wine", name: "酒红", group: "plain" },
-	{ key: "violet", name: "暗紫", group: "plain" }, { key: "forest", name: "松绿", group: "plain" }, { key: "dusk", name: "暮色", group: "plain" },
-	{ key: "aurora", name: "极光", group: "plain" }, { key: "abyss", name: "深海", group: "plain" }, { key: "mist", name: "雾白", group: "plain" },
-	{ key: "sand", name: "沙色", group: "plain" }, { key: "black", name: "纯黑", group: "plain" },
-	{ key: "grass", name: "草", group: "type" }, { key: "fire", name: "火", group: "type" }, { key: "water", name: "水", group: "type" },
-	{ key: "lightning", name: "雷", group: "type" }, { key: "psychic", name: "超", group: "type" }, { key: "fighting", name: "斗", group: "type" },
-	{ key: "darkness", name: "恶", group: "type" }, { key: "metal", name: "钢", group: "type" }, { key: "dragon", name: "龙", group: "type" },
-	{ key: "colorless", name: "无色", group: "type" },
+	{ key: "default", name: T("默认"), group: "plain" },
+	{ key: "graphite", name: T("石墨"), group: "plain" }, { key: "navy", name: T("深蓝"), group: "plain" }, { key: "wine", name: T("酒红"), group: "plain" },
+	{ key: "violet", name: T("暗紫"), group: "plain" }, { key: "forest", name: T("松绿"), group: "plain" }, { key: "dusk", name: T("暮色"), group: "plain" },
+	{ key: "aurora", name: T("极光"), group: "plain" }, { key: "abyss", name: T("深海"), group: "plain" }, { key: "mist", name: T("雾白"), group: "plain" },
+	{ key: "sand", name: T("沙色"), group: "plain" }, { key: "black", name: T("纯黑"), group: "plain" },
+	{ key: "grass", name: T("草"), group: "type" }, { key: "fire", name: T("火"), group: "type" }, { key: "water", name: T("水"), group: "type" },
+	{ key: "lightning", name: T("雷"), group: "type" }, { key: "psychic", name: T("超"), group: "type" }, { key: "fighting", name: T("斗"), group: "type" },
+	{ key: "darkness", name: T("恶"), group: "type" }, { key: "metal", name: T("钢"), group: "type" }, { key: "dragon", name: T("龙"), group: "type" },
+	{ key: "colorless", name: T("无色"), group: "type" },
 ];
 const BY_KEY = Object.create(null);
 PRESETS.forEach(function (p, i) { p.id = "p:" + p.key; p.seed = 7919 * (i + 3); BY_KEY[p.key] = p; });
@@ -409,11 +410,11 @@ function install(App) {
 		return new Promise(function (resolve, reject) {
 			const img = new Image();
 			img.onload = function () { resolve(img); };
-			img.onerror = function () { reject(new Error("这张图片打不开。换一张 JPG 或 PNG 试试。")); };
+			img.onerror = function () { reject(new Error(T("这张图片打不开。换一张 JPG 或 PNG 试试。"))); };
 			img.src = src;
 		}).then(function (img) {
 			const iw = img.naturalWidth, ih = img.naturalHeight;
-			if (!iw || !ih) throw new Error("这张图片打不开。换一张 JPG 或 PNG 试试。");
+			if (!iw || !ih) throw new Error(T("这张图片打不开。换一张 JPG 或 PNG 试试。"));
 			const k = Math.min(1, PIC_SIDE / Math.max(iw, ih));
 			const w = Math.max(1, Math.round(iw * k)), hh = Math.max(1, Math.round(ih * k));
 			const c = document.createElement("canvas");
@@ -436,7 +437,7 @@ function install(App) {
 	}
 	// a picture chosen by the player: read, described, stored; resolves with { id, kept }
 	function takeIn(file, wantId) {
-		if (core.mats().imgs.length >= core.MAT_MAX) return Promise.reject(new Error("最多存 " + core.MAT_MAX + " 张。先删掉一张再上传。"));
+		if (core.mats().imgs.length >= core.MAT_MAX) return Promise.reject(new Error(T("最多存 {0} 张。先删掉一张再上传。", core.MAT_MAX)));
 		return readPicture(file).then(function (p) {
 			const id = core.addMatImage({ id: wantId, w: p.w, h: p.h, avg: p.avg });
 			if (!id) throw new Error(FULL);
@@ -491,10 +492,10 @@ function install(App) {
 		if (id.charAt(0) === "u") {
 			const list = core.mats().imgs.slice().sort(function (a, b) { return a.t - b.t || (a.id < b.id ? -1 : 1); });
 			const i = list.findIndex(function (im) { return im.id === id; });
-			return i < 0 ? "图片" : "图片 " + (i + 1);
+			return i < 0 ? T("图片") : T("图片 {0}", i + 1);
 		}
 		const p = BY_KEY[id.slice(2)];
-		return p ? p.name : "默认";
+		return p ? p.name : T("默认");
 	}
 	// small pictures have the shape of this screen, within reason
 	function thumbSize(width) {
@@ -507,7 +508,7 @@ function install(App) {
 		return box;
 	}
 	function changed() { if (App.matChanged) App.matChanged(); }
-	const FULL = "没有存下来：这台设备给这个网站的空间满了。";
+	const FULL = T("没有存下来：这台设备给这个网站的空间满了。");
 
 	// ---- choosing
 	// o.deck: the deck whose own background can be chosen here as well;  o.own: start with that;  o.onClose
@@ -518,7 +519,7 @@ function install(App) {
 		let busy = false;
 		const body = h("div", { class: "mat-pick" });
 		const fileInput = h("input", { type: "file", accept: "image/*", class: "mat-file", tabindex: "-1", "aria-hidden": "true" });
-		const sheet = App.sheet({ title: "牌桌背景", className: "sheet-tall sheet-mat", body: [body, fileInput], onClose: function (why) { if (o.onClose) o.onClose(why); } });
+		const sheet = App.sheet({ title: T("牌桌背景"), className: "sheet-tall sheet-mat", body: [body, fileInput], onClose: function (why) { if (o.onClose) o.onClose(why); } });
 		const pick = function (id) {
 			const kept = scope === "deck" ? core.setMat(id, deckId) : core.setMat(id == null ? "p:default" : id);
 			if (!kept) App.toast(FULL, 3200, "bad");
@@ -539,12 +540,12 @@ function install(App) {
 			const own = deckId != null ? (st.decks[String(deckId)] || null) : null;
 			const now = scope === "deck" ? own : (st.cur || "p:default");
 			if (deckId != null) {
-				body.appendChild(h("div", { class: "seg mat-scope", role: "radiogroup", "aria-label": "用在哪里" },
-					h("button", { type: "button", class: "seg-item" + (scope === "all" ? " on" : ""), role: "radio", "aria-checked": scope === "all" ? "true" : "false", onclick: function () { scope = "all"; fill(); } }, "所有对局"),
-					h("button", { type: "button", class: "seg-item" + (scope === "deck" ? " on" : ""), role: "radio", "aria-checked": scope === "deck" ? "true" : "false", onclick: function () { scope = "deck"; fill(); } }, "只这副卡组")));
+				body.appendChild(h("div", { class: "seg mat-scope", role: "radiogroup", "aria-label": T("用在哪里") },
+					h("button", { type: "button", class: "seg-item" + (scope === "all" ? " on" : ""), role: "radio", "aria-checked": scope === "all" ? "true" : "false", onclick: function () { scope = "all"; fill(); } }, T("所有对局")),
+					h("button", { type: "button", class: "seg-item" + (scope === "deck" ? " on" : ""), role: "radio", "aria-checked": scope === "deck" ? "true" : "false", onclick: function () { scope = "deck"; fill(); } }, T("只这副卡组"))));
 				body.appendChild(h("p", { class: "muted small", text: scope === "deck"
-					? "只管「" + App.deckName(deckId) + "」：你用这副卡组对战时，牌桌换成这里选的背景。"
-					: (own ? "这是其他卡组用的背景。「" + App.deckName(deckId) + "」已经单独配了一张，不跟着这里变。" : "每一局都用这里选的背景，除非那副卡组单独配了一张。") }));
+					? T("只管「{0}」：你用这副卡组对战时，牌桌换成这里选的背景。", App.deckName(deckId))
+					: (own ? T("这是其他卡组用的背景。「{0}」已经单独配了一张，不跟着这里变。", App.deckName(deckId)) : T("每一局都用这里选的背景，除非那副卡组单独配了一张。")) }));
 			}
 			const tile = function (id, name, on, cls) {
 				const b = h("button", { type: "button", class: "mat-tile" + (on ? " on" : "") + (cls ? " " + cls : ""), "data-mat": id == null ? "follow" : id, "aria-pressed": on ? "true" : "false", style: { width: tw + "px" }, onclick: function () { pick(id); } },
@@ -556,19 +557,19 @@ function install(App) {
 				body.appendChild(h("div", { class: "mat-group" }, h("h3", { text: title }), note ? h("span", { text: note }) : null));
 				body.appendChild(h("div", { class: "mat-grid" }, tiles));
 			};
-			if (scope === "deck") group("这副卡组", "", [tile(null, "跟随全局", own == null, "mat-follow")]);
+			if (scope === "deck") group(T("这副卡组"), "", [tile(null, T("跟随全局"), own == null, "mat-follow")]);
 			const add = h("button", { type: "button", class: "mat-tile mat-add", style: { width: tw + "px" }, onclick: function () {
 				if (busy) return;
-				if (core.mats().imgs.length >= core.MAT_MAX) { App.toast("最多存 " + core.MAT_MAX + " 张。先删掉一张再上传。", 2800, "bad"); return; }
+				if (core.mats().imgs.length >= core.MAT_MAX) { App.toast(T("最多存 {0} 张。先删掉一张再上传。", core.MAT_MAX), 2800, "bad"); return; }
 				fileInput.click();
-			} }, h("span", { class: "mat-thumb", style: { width: tw + "px", height: th + "px" } }, icon("plus"), h("small", { text: "上传图片" })), h("span", { class: "mat-name", text: "选一张图" }));
-			group("我的图片", st.imgs.length + " / " + core.MAT_MAX, [add].concat(st.imgs.map(function (im) { return tile(im.id, nameOf(im.id), now === im.id); })));
-			group("属性", "", PRESETS.filter(function (p) { return p.group === "type"; }).map(function (p) { return tile(p.id, p.name, now === p.id); }));
-			group("纯色", "", PRESETS.filter(function (p) { return p.group === "plain"; }).map(function (p) { return tile(p.id, p.name, now === p.id); }));
+			} }, h("span", { class: "mat-thumb", style: { width: tw + "px", height: th + "px" } }, icon("plus"), h("small", { text: T("上传图片") })), h("span", { class: "mat-name", text: T("选一张图") }));
+			group(T("我的图片"), st.imgs.length + " / " + core.MAT_MAX, [add].concat(st.imgs.map(function (im) { return tile(im.id, nameOf(im.id), now === im.id); })));
+			group(T("属性"), "", PRESETS.filter(function (p) { return p.group === "type"; }).map(function (p) { return tile(p.id, p.name, now === p.id); }));
+			group(T("纯色"), "", PRESETS.filter(function (p) { return p.group === "plain"; }).map(function (p) { return tile(p.id, p.name, now === p.id); }));
 			const edit = now == null ? (st.cur || "p:default") : now;
 			sheet.setButtons([
-				{ label: edit.charAt(0) === "u" ? "调整这张图片" : "调整暗度", kind: "plain", disabled: edit === "p:default", onClick: function () { App.matEdit(edit, { onDone: fill }); } },
-				{ label: "完成", kind: "primary", grow: true, onClick: function (s) { s.close(); } },
+				{ label: edit.charAt(0) === "u" ? T("调整这张图片") : T("调整暗度"), kind: "plain", disabled: edit === "p:default", onClick: function () { App.matEdit(edit, { onDone: fill }); } },
+				{ label: T("完成"), kind: "primary", grow: true, onClick: function (s) { s.close(); } },
 			]);
 		}
 		fileInput.addEventListener("change", function () {
@@ -576,10 +577,10 @@ function install(App) {
 			fileInput.value = "";
 			if (!f || busy) return;
 			busy = true;
-			const t = App.toast("正在处理图片…", 30000);
+			const t = App.toast(T("正在处理图片…"), 30000);
 			takeIn(f).then(function (r) {
 				t.remove(); busy = false;
-				if (!r.kept) App.toast("图片可以先用着，但这个浏览器没有让它存下来，关掉页面就没了。", 4200, "bad");
+				if (!r.kept) App.toast(T("图片可以先用着，但这个浏览器没有让它存下来，关掉页面就没了。"), 4200, "bad");
 				pick(r.id);                                            // use it straight away ...
 				App.matEdit(r.id, { onDone: fill });                   // ... and let the player put it where it looks right
 			}, function (e) { t.remove(); busy = false; App.toast(String(e && e.message ? e.message : e), 3600, "bad"); });
@@ -620,24 +621,24 @@ function install(App) {
 		const syncs = [];
 		if (isPic) {
 			// the slider runs evenly from "the whole picture" to five times "just covers"
-			syncs.push(range("大小", 100,
+			syncs.push(range(T("大小"), 100,
 				function () { const g = place(W, H, im.w, im.h, adj); return g.zmin >= ZOOM_MAX ? 0 : Math.round(100 * Math.log(g.zoom / g.zmin) / Math.log(ZOOM_MAX / g.zmin)); },
 				function (v) { const g = place(W, H, im.w, im.h, adj); adj = shift(W, H, im.w, im.h, Object.assign({}, adj, { zoom: g.zmin * Math.pow(ZOOM_MAX / g.zmin, v / 100) }), 0, 0); },
 				function () { return Math.round(place(W, H, im.w, im.h, adj).zoom * 100) + "%"; }));          // 100% = just covers the screen
 		}
-		syncs.push(range("暗度", 80, function () { return Math.round(adj.dim * 100); }, function (v) { adj = Object.assign({}, adj, { dim: v / 100 }); }, pct));
-		if (isPic) syncs.push(range("模糊", 12, function () { return Math.round(adj.blur); }, function (v) { adj = shift(W, H, im.w, im.h, Object.assign({}, adj, { blur: v }), 0, 0); }, function (v) { return String(v); }));
+		syncs.push(range(T("暗度"), 80, function () { return Math.round(adj.dim * 100); }, function (v) { adj = Object.assign({}, adj, { dim: v / 100 }); }, pct));
+		if (isPic) syncs.push(range(T("模糊"), 12, function () { return Math.round(adj.blur); }, function (v) { adj = shift(W, H, im.w, im.h, Object.assign({}, adj, { blur: v }), 0, 0); }, function (v) { return String(v); }));
 		const show = function () { shown.update(adj); for (const f of syncs) f(); };
 		const tools = h("div", { class: "btn-row mat-tools" });
 		if (isPic) {
-			tools.appendChild(h("button", { type: "button", class: "btn btn-plain btn-sm", onclick: function () { adj = turn(W, H, im.w, im.h, adj); show(); } }, "转 90°"));
-			tools.appendChild(h("button", { type: "button", class: "btn btn-plain btn-sm", onclick: function () { adj = shift(W, H, im.w, im.h, Object.assign({}, adj, { zoom: 1, fx: 0.5, fy: 0.5 }), 0, 0); show(); } }, "铺满"));
-			tools.appendChild(h("button", { type: "button", class: "btn btn-plain btn-sm", onclick: function () { adj = shift(W, H, im.w, im.h, Object.assign({}, adj, { zoom: 0.01, fx: 0.5, fy: 0.5 }), 0, 0); show(); } }, "看全图"));
+			tools.appendChild(h("button", { type: "button", class: "btn btn-plain btn-sm", onclick: function () { adj = turn(W, H, im.w, im.h, adj); show(); } }, T("转 90°")));
+			tools.appendChild(h("button", { type: "button", class: "btn btn-plain btn-sm", onclick: function () { adj = shift(W, H, im.w, im.h, Object.assign({}, adj, { zoom: 1, fx: 0.5, fy: 0.5 }), 0, 0); show(); } }, T("铺满")));
+			tools.appendChild(h("button", { type: "button", class: "btn btn-plain btn-sm", onclick: function () { adj = shift(W, H, im.w, im.h, Object.assign({}, adj, { zoom: 0.01, fx: 0.5, fy: 0.5 }), 0, 0); show(); } }, T("看全图")));
 		}
 		if (sketch) {
-			const sw = h("input", { type: "checkbox", class: "switch", checked: true, "aria-label": "显示牌桌示意" });
+			const sw = h("input", { type: "checkbox", class: "switch", checked: true, "aria-label": T("显示牌桌示意") });
 			sw.addEventListener("change", function () { sketch.hidden = !sw.checked; });
-			tools.appendChild(h("label", { class: "mat-sk-switch" }, h("span", { text: "示意" }), sw));
+			tools.appendChild(h("label", { class: "mat-sk-switch" }, h("span", { text: T("示意") }), sw));
 		}
 		// one finger (or the mouse) moves the picture, two fingers or the wheel change its size
 		const pts = new Map();
@@ -674,18 +675,18 @@ function install(App) {
 		}
 		const finish = function (s) { s.close(); if (o.onDone) o.onDone(); };
 		const buttons = [];
-		if (isPic) buttons.push({ label: "删除", kind: "danger", onClick: function (s) {
-			App.confirm("删除这张图片？用着它的地方会换回默认的牌桌。", "删除", true).then(function (ok) {
+		if (isPic) buttons.push({ label: T("删除"), kind: "danger", onClick: function (s) {
+			App.confirm(T("删除这张图片？用着它的地方会换回默认的牌桌。"), T("删除"), true).then(function (ok) {
 				if (!ok) return;
 				pics.del(id); core.removeMatImage(id); changed(); finish(s);
 			});
 		} });
-		buttons.push({ label: "复位", kind: "plain", onClick: function () {
+		buttons.push({ label: T("复位"), kind: "plain", onClick: function () {
 			adj = isPic ? shift(W, H, im.w, im.h, { dim: 0.2, blur: 0, fx: 0.5, fy: 0.5, zoom: 1, rot: 0 }, 0, 0) : { dim: 0 };
 			show();
 		} });
-		buttons.push({ label: "保存", kind: "primary", grow: true, onClick: function (s) { if (!core.setMatAdj(id, adj)) App.toast(FULL, 3200, "bad"); changed(); finish(s); } });
-		const sheet = App.sheet({ title: isPic ? "调整图片" : "调整「" + nameOf(id) + "」", sub: isPic ? "拖动图片摆位置，两指或滑条改大小。白框是放卡牌的地方。" : "", className: "sheet-tall sheet-matedit",
+		buttons.push({ label: T("保存"), kind: "primary", grow: true, onClick: function (s) { if (!core.setMatAdj(id, adj)) App.toast(FULL, 3200, "bad"); changed(); finish(s); } });
+		const sheet = App.sheet({ title: isPic ? T("调整图片") : T("调整「{0}」", nameOf(id)), sub: isPic ? T("拖动图片摆位置，两指或滑条改大小。白框是放卡牌的地方。") : "", className: "sheet-tall sheet-matedit",
 			body: [frame, tools, ctl], buttons: buttons });
 		// the copy of the screen is as large as the sheet has room for
 		// (on a short screen it is kept lower, so that the sliders under it need no scrolling)

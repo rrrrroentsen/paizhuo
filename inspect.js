@@ -7,6 +7,7 @@
 // gets, how large the card is shown, the pieces of its rim, and this tool's own drawing for the back of the cards
 // (as plain data).
 // The second half is the screen itself, and the back of the cards: the drawing, or a picture the player adds.
+if (typeof T === "undefined" && typeof require === "function") require("./i18n.js");      // Node (the tests); the browser has loaded i18n.js before this file
 (function (root, factory) {
 	if (typeof module === "object" && module.exports) module.exports = factory();
 	else root.PTCGInspect = factory();
@@ -109,7 +110,7 @@ function foilOf(rarity, rank) {
 	return /[★✦✧◇]/.test(String(rarity || "")) ? "mirror" : "plain";
 }
 // (the names say what is drawn here - a guess from the rarity mark, not a record of how the real card is printed)
-const FOIL_ZH = { gold: "金色闪光", art: "纹理闪光", holo: "彩虹闪光", mirror: "镜面闪光", plain: "" };
+const FOIL_ZH = { gold: T("金色闪光"), art: T("纹理闪光"), holo: T("彩虹闪光"), mirror: T("镜面闪光"), plain: "" };
 const FOIL_K = { gold: 0.66, art: 0.6, holo: 0.52, mirror: 0.5, plain: 0 };
 // How the foil lies for the angles the front is seen at: where its colours are (per cent; they run across the card
 // as it turns) and how strong they are (0 to 1; a card held still and face on shows little of them).
@@ -201,7 +202,7 @@ function backDrawing(uid) {
 		kids.push(["path", { d: "M" + c[0] + " " + (c[1] + 44 * c[3]) + "L" + c[0] + " " + c[1] + "L" + (c[0] + 44 * c[2]) + " " + c[1], fill: "none", stroke: GOLD, "stroke-width": 2.4, "stroke-linecap": "round", "stroke-linejoin": "round" }]);
 		kids.push(["path", { d: diamond(c[0] + 20 * c[2], c[1] + 20 * c[3], 6), fill: GOLD, "fill-opacity": 0.9 }]);
 	}
-	return ["svg", { xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 " + BACK_W + " " + BACK_H, preserveAspectRatio: "none", role: "img", "aria-label": "卡背" }, kids];
+	return ["svg", { xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 " + BACK_W + " " + BACK_H, preserveAspectRatio: "none", role: "img", "aria-label": T("卡背") }, kids];
 }
 // A picture of the player's own is cut to the shape of a card and kept between PIC_MIN and PIC_W wide.
 const PIC_W = 756, PIC_MIN = 252;
@@ -215,6 +216,125 @@ function crop(iw, ih) {
 }
 // is w x h a size crop() keeps pictures at?
 function keptSize(w, h) { return w === Math.floor(w) && w >= PIC_MIN && w <= PIC_W && h === Math.round(w / RATIO); }
+
+// ------------------------------------------------------------------ a larger picture of the card
+// The pictures this tool shows are small (300 x 419): plenty on the table, soft when one card fills a phone's
+// screen at three times that. Where the player has switched it on, a larger picture of the same printing is asked
+// for elsewhere: at a card database kept by players, which files its pictures under the code of the card's set and
+// the card's number. What that address is for a printing is worked out here; nothing here asks for anything.
+// (README-dev says what of this is known from the original project's own list of addresses, and what is assumed.)
+const HD_GAIN = 1.3;                       // "larger": at least this many times as wide as the picture it would replace
+const HD_BASE_W = 300;                     // the width of the pictures this tool shows
+// The number of a printing as it stands in such an address: "028/207" -> "028", "15 01/07" -> "1501", "FIR" (a
+// basic energy) -> "FIR". "" for a printing that has no number of its own ("SV-P": a promo that was given none).
+function hdNo(number) {
+	const no = String(number == null ? "" : number).split("/")[0].replace(/\s+/g, "");
+	return /^\d{1,4}$/.test(no) || /^[A-Z]{3}$/.test(no) ? no : "";
+}
+// A product sold in several boxes has a digit after its code in the official list (CSVE1C1 and CSVE1C2 are the two
+// halves of CSVE1C; CS4.1C-1 is one box of CS4.1C): the set is the code without it.
+function hdStem(code) {
+	const c = String(code == null ? "" : code), m = /^(.*C)-?\d+$/.exec(c);
+	return m ? m[1] : c;
+}
+// The sets a printing's picture may be filed under, the likeliest first; two at most.
+// info: { number, set, code } as core.printInfo gives them (set: the product the card belongs to, code: the one its
+// picture is filed under here).
+function hdSets(info) {
+	const den = String(info && info.number != null ? info.number : "").split("/")[1];
+	const promo = den ? /^([A-Za-z0-9]+)-P$/.exec(den.trim()) : null;
+	if (promo) return [promo[1] + "P"];           // promos are one set whichever product they came with: 144/SV-P is SVP 144
+	const out = [];
+	for (const c of [info ? info.set : "", info ? info.code : ""]) {
+		const s = hdStem(c);
+		if (/^[A-Za-z0-9][A-Za-z0-9._\-]*$/.test(s) && out.indexOf(s) < 0) out.push(s);
+	}
+	return out.slice(0, 2);
+}
+// The addresses to ask at, in order: [{ set, no, url }]. None for a printing without a number of its own.
+function hdUrls(pattern, info) {
+	const no = hdNo(info ? info.number : "");
+	if (!no || typeof pattern !== "string" || pattern.indexOf("{set}") < 0 || pattern.indexOf("{no}") < 0) return [];
+	return hdSets(info).map(function (s) {
+		return { set: s, no: no, url: pattern.split("{set}").join(encodeURIComponent(s)).split("{no}").join(encodeURIComponent(no)) };
+	});
+}
+// Is it clear which picture is filed under this printing's number? Printings that share a number within one
+// collection are one card with different finishes (C, C★, C★★) - one larger picture does for all of them, and it
+// shows the card without a finish. But two of them with the same rarity as well are two different pictures under
+// one number, and nothing says which of them is filed there: then none is asked for.
+function hdClear(print, group) {
+	if (!print) return false;
+	const seen = {};
+	for (const q of group || []) {
+		if (q[0] !== print[0] || q[2] !== print[2]) continue;
+		const k = "r" + (q[3] || "");
+		if (seen[k]) return false;
+		seen[k] = true;
+	}
+	return true;
+}
+// Is a picture of w x h worth showing in place of one that is `shown` wide? "" when it is; otherwise why not:
+// "empty" (no picture at all), "shape" (not a card's), "small" (not really larger).
+function hdAccept(w, h, shown) {
+	if (!(w > 0 && h > 0)) return "empty";
+	const r = w / h;
+	if (r < RATIO * 0.92 || r > RATIO * 1.08) return "shape";
+	if (w < (shown > 0 ? shown : HD_BASE_W) * HD_GAIN) return "small";
+	return "";
+}
+// What a try at one address came to, said in a few words (res: "" it is shown, or why not; w, h: what arrived).
+function hdSay(res, w, h) {
+	const size = w > 0 && h > 0 ? T("（{0}×{1}）", w, h) : "";
+	if (res === "") return T("取到了{0}", size);
+	if (res === "small") return T("对方的图不比现在的大{0}", size);
+	if (res === "shape") return T("取到的不是一张卡的形状{0}", size);
+	if (res === "slow") return T("等了很久没有回应");
+	if (res === "wait") return T("正在取");
+	if (res === "other") return T("和这张不是同一张图，没有去取");
+	return T("没有这张图，或者对方不让取");
+}
+// ---- the same picture under another printing
+// Where nothing is filed under a printing's own number - a card of a deck product, say - the very same picture may
+// be filed under the number the card is first shown under. Whether two printings show the same picture is written
+// nowhere: their two small pictures are laid side by side, each brought down to HD_CMP_W x HD_CMP_H shades of grey.
+const HD_CMP_W = 60, HD_CMP_H = 84;
+// the printing of this number without a finish (C for C★★), if there is one: the picture as it is filed
+function hdPlain(print, group) {
+	if (!print || !/[★✦✧◇]/.test(print[3] || "")) return print || null;
+	for (const q of group || []) if (q[0] === print[0] && q[2] === print[2] && !/[★✦✧◇]/.test(q[3] || "")) return q;
+	return print;
+}
+// The printing to look at when nothing is filed under `print`'s own number: the one the card is first shown in
+// (def) - unless that is print's own number, or it is not clear which picture is meant by it.
+function hdHome(print, group, def) {
+	if (!print || !def) return null;
+	if (def[0] === print[0] && def[2] === print[2]) return null;
+	return hdClear(def, group) ? def : null;
+}
+// shades of grey of a picture given as reds, greens, blues and alphas: one number per dot
+function hdGrey(rgba) {
+	const n = Math.floor((rgba ? rgba.length : 0) / 4), out = new Array(n);
+	for (let i = 0; i < n; i++) out[i] = (rgba[i * 4] * 299 + rgba[i * 4 + 1] * 587 + rgba[i * 4 + 2] * 114) / 1000;
+	return out;
+}
+// How far apart two such pictures are: the mean difference over all dots, and over the dots of the drawing alone
+// (the upper middle of a card, where reprints of one picture have nothing that differs).
+function hdApart(a, b) {
+	const W = HD_CMP_W, H = HD_CMP_H;
+	if (!a || !b || a.length !== W * H || b.length !== W * H) return { all: 255, art: 255 };
+	const x0 = Math.round(W * 0.06), x1 = Math.round(W * 0.94), y0 = Math.round(H * 0.08), y1 = Math.round(H * 0.52);
+	let all = 0, art = 0, n = 0;
+	for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+		const d = Math.abs(a[y * W + x] - b[y * W + x]);
+		all += d;
+		if (x >= x0 && x < x1 && y >= y0 && y < y1) { art += d; n++; }
+	}
+	return { all: all / (W * H), art: art / n };
+}
+// The same picture? Measured on the real pictures of one card: a reprint of the same picture is about 1 apart
+// (0 to 255), another picture of the same card 22 and more - the bar lies well clear of both.
+function hdAlike(a, b) { const d = hdApart(a, b); return d.all < 6 && d.art < 8; }
 
 // ====================================================================== the part that touches the page
 function install(App) {
@@ -269,7 +389,7 @@ function install(App) {
 			}
 		});
 	}
-	const CANNOT = "这张图片打不开。换一张 JPG 或 PNG 试试。";
+	const CANNOT = T("这张图片打不开。换一张 JPG 或 PNG 试试。");
 	function opened(file) {
 		const src = URL.createObjectURL(file);
 		const done = function () { URL.revokeObjectURL(src); };
@@ -296,13 +416,13 @@ function install(App) {
 			return drawn(o.img, c, c.w, c.h).then(function (v) { o.done(); return v; }, function (e) { o.done(); throw e; });
 		});
 	}
-	const FULL = "没有存下来：这台设备给这个网站的空间满了。";
+	const FULL = T("没有存下来：这台设备给这个网站的空间满了。");
 	// A picture chosen by the player becomes the back of the cards; resolves with { kept }: whether the device kept
 	// it. Described first: when the description cannot be stored, nothing has changed. Then the picture takes the
 	// place of the one before it.
 	function takeIn(file) {
 		const store = pics();
-		if (!store) return Promise.reject(new Error("这个浏览器存不了图片。"));
+		if (!store) return Promise.reject(new Error(T("这个浏览器存不了图片。")));
 		return readPicture(file).then(function (p) {
 			const t = Date.now(), now = core.setBack({ w: p.w, h: p.h, t: t }, true);
 			if (!now.pic || now.pic.t !== t || now.pic.w !== p.w || now.pic.h !== p.h) throw new Error(FULL);
@@ -392,7 +512,7 @@ function install(App) {
 	// last: a little lean under a mouse that passes over, and what the phone's own turning adds.
 	const S = { open: false, root: null, els: null, view: null, foil: "plain", size: null, css: {}, pose: { yaw: 0, pitch: 0 }, vel: { yaw: 0, pitch: 0 }, coasting: false, anim: null, raf: 0, last: 0, dir: 1,
 		drag: null, taps: 0, tapAt: 0, hover: { yaw: 0, pitch: 0, toYaw: 0, toPitch: 0 }, motion: { on: false, base: null, yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, got: false, timer: 0 },
-		hinted: false, before: null, onClose: null };
+		hinted: false, before: null, onClose: null, hd: null };
 	const moves = function () { return !!App.animOn && App.animOn(); };            // does the card move by itself (settling in, turning on after a flick, turning over)?
 	function total() {
 		return { yaw: S.pose.yaw + S.hover.yaw + S.motion.yaw, pitch: clamp(S.pose.pitch + S.hover.pitch + S.motion.pitch, -62, 62) };
@@ -562,7 +682,7 @@ function install(App) {
 		window.addEventListener("deviceorientation", onMotion);
 		S.els.motion.setAttribute("aria-pressed", "true"); S.els.motion.classList.add("on");
 		// a device without the sensor never says anything
-		m.timer = setTimeout(function () { if (S.open && m.on && !m.got) motionOff("这台设备没有方向感应，卡牌只能用手指转。"); }, 1500);
+		m.timer = setTimeout(function () { if (S.open && m.on && !m.got) motionOff(T("这台设备没有方向感应，卡牌只能用手指转。")); }, 1500);
 	}
 	// worth offering: where the browser knows of such a sensor and the screen is one that is touched (a phone, a tablet)
 	function canMotion() {
@@ -579,11 +699,175 @@ function install(App) {
 			Promise.resolve(asked).then(function (answer) {
 				if (!S.open || S.motion.on) return;
 				if (answer === "granted") motionOn();
-				else App.toast("没有得到方向感应的许可，卡牌只能用手指转。想重新允许：把牌桌完全关掉再打开，再点一次。", 4800);
-			}, function () { if (S.open) App.toast("方向感应打不开，卡牌只能用手指转。", 3000); });
+				else App.toast(T("没有得到方向感应的许可，卡牌只能用手指转。想重新允许：把牌桌完全关掉再打开，再点一次。"), 4800);
+			}, function () { if (S.open) App.toast(T("方向感应打不开，卡牌只能用手指转。"), 3000); });
 			return;
 		}
 		motionOn();
+	}
+
+	// ---- a larger picture of the card, where the player has switched that on (settings: 检视时加载高清图)
+	// One address at a time is asked for, the way any page shows a picture of another site: this tool reads nothing
+	// out of it and keeps nothing of it on the device, and the other site is told which site is asking (the page
+	// itself asks every other site not to be told). What came is remembered while the page is open - the last few
+	// pictures, and the addresses nothing came from - so that taking the same card out again asks for nothing.
+	const HD_WAIT = 12000;                    // how long one address is waited for
+	const HD_KEEP = 6;
+	const hdKept = new Map();                 // address -> <img>
+	const hdBad = new Map();                  // address -> { res, w, h }
+	const hdSeen = new Map();                 // the address of a printing's small picture -> a promise of it as shades of grey (null: it could not be had)
+	function hdHost(pattern) { const m = /^https?:\/\/([^\/:]+)/.exec(pattern || ""); return m ? m[1] : ""; }
+	// what is to be done for the card that is being taken out: nothing ("off": not switched on, or no pictures at
+	// all), nothing can be ("skip", and why), or the addresses to ask at ("wait")
+	function hdPlan(view, info, group) {
+		const p = core.prefs(), d = { state: "off", why: "", urls: [], at: 0, tried: [], w: 0, h: 0, img: null, from: null, loading: null, timer: 0, host: hdHost(p.hdUrl), print: null, group: group, other: null, looked: false };
+		// (the larger pictures are of the Chinese cards: where the card is shown in another language's printing, none is asked for)
+		if (!p.hd || !p.images || !info || !view.print || (core.langPics() && core.langPrint(view.uid, view.print))) return d;
+		const print = group.find(function (x) { return x[0] === view.print[0] && x[1] === view.print[1]; });
+		d.print = print;
+		d.urls = hdUrls(p.hdUrl, info);
+		if (!d.urls.length) { d.state = "skip"; d.why = "number"; }
+		else if (!hdClear(print, group)) { d.state = "skip"; d.why = "unclear"; d.urls = []; }
+		else { d.state = "wait"; d.other = hdHome(print, group, core.defaultPrint(null, view.uid)); }
+		return d;
+	}
+	// the small picture of a printing, as shades of grey - asked for the way every card picture is, so it is the one
+	// the tool has kept if it was seen before
+	function hdLook(ref) {
+		const url = core.imageUrl(ref);
+		if (!url) return Promise.resolve(null);
+		if (!hdSeen.has(url)) {
+			hdSeen.set(url, new Promise(function (res) {
+				const img = new Image();
+				img.crossOrigin = "anonymous"; img.referrerPolicy = "no-referrer"; img.decoding = "async";
+				img.onload = function () {
+					try {
+						const c = document.createElement("canvas");
+						c.width = HD_CMP_W; c.height = HD_CMP_H;
+						const g = c.getContext("2d");
+						g.imageSmoothingQuality = "high";
+						g.drawImage(img, 0, 0, HD_CMP_W, HD_CMP_H);
+						res(hdGrey(g.getImageData(0, 0, HD_CMP_W, HD_CMP_H).data));
+					} catch (e) { res(null); }
+				};
+				img.onerror = function () { res(null); };
+				img.src = url;
+			}));
+			while (hdSeen.size > 40) hdSeen.delete(hdSeen.keys().next().value);
+		}
+		return hdSeen.get(url);
+	}
+	// Nothing is filed under the card's own number: is the picture of the printing the card is first shown in the
+	// same one? Then that one's address is asked as well.
+	function hdOther() {
+		const d = S.hd, a = hdPlain(d.print, d.group), b = hdPlain(d.other, d.group);
+		const more = hdUrls(core.prefs().hdUrl, core.printInfo(d.other)).filter(function (u) { return !d.urls.some(function (x) { return x.url === u.url; }); });
+		d.looked = true;
+		if (!more.length) { d.state = "none"; hdMark(); return; }
+		Promise.all([hdLook([a[0], a[1]]), hdLook([b[0], b[1]])]).then(function (two) {
+			if (S.hd !== d || !S.open || d.state !== "wait") return;               // the card has been put back meanwhile
+			if (!hdAlike(two[0], two[1])) { d.tried.push({ set: more[0].set, no: more[0].no, res: "other", w: 0, h: 0 }); d.state = "none"; hdMark(); return; }
+			for (const u of more) { u.other = true; d.urls.push(u); }
+			hdNext();
+		});
+	}
+	// the width of the picture the card shows now (the larger one has to be really larger than that)
+	function hdShownWidth() {
+		const pic = S.els ? S.els.front.querySelector(".card-img") : null;
+		return pic && pic.complete && pic.naturalWidth > 0 ? pic.naturalWidth : HD_BASE_W;
+	}
+	function hdMark() {
+		if (!S.open) return;
+		const d = S.hd, tag = S.els.hd;
+		S.root.dataset.hd = d.state;
+		if (!tag) return;
+		const text = d.state === "wait" ? T("高清图 载入中…") : (d.state === "ok" ? T("高清图 {0}×{1}", d.w, d.h) : (d.state === "none" ? T("没取到高清图") : T("这张没有高清图")));
+		tag.dataset.hd = d.state;
+		tag.textContent = text;
+		tag.setAttribute("aria-label", T("{0}（点一下看说明）", text));
+	}
+	function hdKeep(url, img) {
+		hdKept.delete(url); hdKept.set(url, img);
+		while (hdKept.size > HD_KEEP) hdKept.delete(hdKept.keys().next().value);
+	}
+	function hdShow(img, a) {
+		const d = S.hd;
+		hdKeep(a.url, img);
+		d.state = "ok"; d.w = img.naturalWidth; d.h = img.naturalHeight; d.img = img; d.from = a;
+		d.tried.push({ set: a.set, no: a.no, res: "", w: d.w, h: d.h });
+		img.classList.remove("ok");
+		S.els.front.insertBefore(img, S.els.front.firstChild.nextSibling);          // over the card's own picture, under the foil and the light
+		const on = function () { if (S.hd === d && d.img === img) img.classList.add("ok"); };
+		if (typeof img.decode === "function") img.decode().then(on, on); else on();
+		hdMark();
+	}
+	function hdNext() {
+		const d = S.hd;
+		if (d.at >= d.urls.length) {
+			// (only where the other site has no such picture: not where it was slow, or sent something else)
+			if (d.other && !d.looked && d.tried.length && d.tried.every(function (t) { return t.res === "error"; })) { hdOther(); return; }
+			d.state = "none"; hdMark(); return;
+		}
+		const a = d.urls[d.at++];
+		const kept = hdKept.get(a.url), bad = hdBad.get(a.url);
+		if (kept) { hdShow(kept, a); return; }
+		if (bad) { d.tried.push({ set: a.set, no: a.no, res: bad.res, w: bad.w, h: bad.h }); hdNext(); return; }
+		const img = h("img", { class: "insp-hd", alt: "", draggable: "false", decoding: "async", referrerpolicy: "origin" });
+		const settle = function (res) {
+			if (d.loading !== img) return;                  // settled already, or the card has been put back
+			clearTimeout(d.timer); d.timer = 0; d.loading = null;
+			img.onload = img.onerror = null;
+			if (res === "") { hdShow(img, a); return; }
+			const w = img.naturalWidth || 0, hh = img.naturalHeight || 0;
+			if (res === "slow") img.removeAttribute("src");
+			hdBad.set(a.url, { res: res, w: w, h: hh });
+			d.tried.push({ set: a.set, no: a.no, res: res, w: w, h: hh });
+			hdNext();
+		};
+		d.loading = img;
+		img.onload = function () {
+			const judge = function () { settle(hdAccept(img.naturalWidth, img.naturalHeight, hdShownWidth())); };
+			const pic = S.els ? S.els.front.querySelector(".card-img") : null;
+			if (!pic || pic.complete) { judge(); return; }
+			// the card's own picture is still on its way: how wide it is - what "larger" is measured by - is known
+			// when it is there or has failed (a few seconds are waited for that, no longer)
+			clearTimeout(d.timer);
+			d.timer = setTimeout(judge, 4000);
+			pic.addEventListener("load", judge, { once: true });
+			pic.addEventListener("error", judge, { once: true });
+		};
+		img.onerror = function () { settle("error"); };
+		d.timer = setTimeout(function () { settle("slow"); }, HD_WAIT);
+		img.src = a.url;
+	}
+	function hdStart() {
+		const d = S.hd;
+		d.at = 0; d.tried = []; d.looked = false;
+		hdMark();
+		if (d.state === "wait") hdNext();
+	}
+	// the card is put back (or another is taken out): what is still on its way is let go of
+	function hdStop() {
+		const d = S.hd;
+		if (!d) return;
+		clearTimeout(d.timer); d.timer = 0;
+		if (d.loading) { const img = d.loading; d.loading = null; img.onload = img.onerror = null; img.removeAttribute("src"); }
+	}
+	// a tap on the little label: what happened, in words - and where nothing came, one more try
+	function hdTell() {
+		const d = S.hd;
+		if (!S.open || !d || d.state === "off") return;
+		const tried = d.tried.map(function (t) { return T("{0}/{1}：{2}", t.set, t.no, hdSay(t.res, t.w, t.h)); }).join(T("；"));
+		if (d.state === "ok") App.toast(T("这张大图来自 {0}（{1}/{2}{3}），{4}×{5} 像素。", d.host, d.from.set, d.from.no, d.from.other ? T("，同一张图的另一个印刷") : "", d.w, d.h), 3600);
+		else if (d.state === "wait") App.toast(T("正在向 {0} 取这张卡的大图…", d.host), 2400);
+		else if (d.state === "skip") App.toast(d.why === "unclear" ? T("这个编号下有几张不同的图，分不清哪一张是它，就没有去取。") : T("这张印刷没有自己的编号，没法去取大图。"), 3600);
+		else {
+			App.toast(T("没取到。{0}。现在再取一次。", tried), 4600);
+			for (const u of d.urls) hdBad.delete(u.url);
+			hdSeen.clear();                                  // (a small picture that could not be had is looked at again as well)
+			d.state = "wait";
+			hdStart();
+		}
 	}
 
 	// ---- putting it together
@@ -624,8 +908,13 @@ function install(App) {
 		if (S.open) close(true);
 		const c = core.card(view.uid);
 		let info = null;
-		if (view.print) { const p = core.printsOf(view.uid).find(function (x) { return x[0] === view.print[0] && x[1] === view.print[1]; }); if (p) info = core.printInfo(p); }
-		const foil = info ? foilOf(info.rarity, core.rarityRank(info.rarity)) : "plain";
+		const group = core.printsOf(view.uid);
+		if (view.print) { const p = group.find(function (x) { return x[0] === view.print[0] && x[1] === view.print[1]; }); if (p) info = core.printInfo(p); }
+		// what the printing is shown as: in another language that language's printing stands for it
+		const shownAs = info ? App.printShown(view.uid, view.print) : null;
+		const rarity = shownAs ? shownAs.rarity : "";
+		const foil = info ? foilOf(rarity, core.rarityRank(rarity)) : "plain";
+		const hd = hdPlan(view, info, group);
 		const els = {};
 		const btn = function (act, ic, label, fn, more) { return h("button", Object.assign({ type: "button", class: "insp-btn", "data-insp": act, onclick: fn }, more || {}), icon(ic), h("span", { text: label })); };
 		els.front = h("div", { class: "insp-face insp-front" }, App.cardEl({ uid: view.uid, print: view.print || null }, { size: "i", key: "insp" }), foil === "plain" ? null : h("i", { class: "insp-foil" }), h("i", { class: "insp-shine" }));
@@ -633,20 +922,22 @@ function install(App) {
 		els.rim = h("div", { class: "insp-rim" });
 		els.card = h("div", { class: "insp-card foil-" + foil }, els.rim, els.back, els.front);
 		els.stage = h("div", { class: "insp-stage" }, els.card);
-		els.hint = h("p", { class: "insp-hint" + (S.hinted ? " gone" : ""), text: "拖动可以转动，转过去是背面；连点两下翻面" });
-		els.close = h("button", { type: "button", class: "insp-x", "aria-label": "关闭检视", "data-insp": "close", onclick: function () { close(); } }, icon("close"));
+		els.hint = h("p", { class: "insp-hint" + (S.hinted ? " gone" : ""), text: T("拖动可以转动，转过去是背面；连点两下翻面") });
+		els.close = h("button", { type: "button", class: "insp-x", "aria-label": T("关闭检视"), "data-insp": "close", onclick: function () { close(); } }, icon("close"));
+		els.hd = hd.state === "off" ? null : h("button", { type: "button", class: "insp-hd-tag", "data-insp": "hd", "data-hd": hd.state, onclick: hdTell });
 		els.top = h("div", { class: "insp-top" },
-			h("div", { class: "insp-title" }, h("b", { text: c ? c.name : "卡牌" }),
-				info ? h("span", null, h("span", { class: "rar " + App.rarityClass(info.rarity), text: info.rarity || "—" }), h("span", { class: "insp-from", text: info.collection + (info.number ? " · " + info.number : "") }), FOIL_ZH[foil] ? h("span", { class: "insp-kind", text: FOIL_ZH[foil] }) : null) : h("span", { text: "文字卡面" })),
+			h("div", { class: "insp-title" }, h("b", { text: c ? c.name : T("卡牌") }),
+				info ? h("span", null, rarity || !shownAs.lp ? h("span", { class: "rar " + App.rarityClass(rarity), text: App.rarityText(rarity) || "—" }) : null, h("span", Object.assign({ class: "insp-from", raw: shownAs.where }, shownAs.zh ? { lang: "zh-CN" } : {})), FOIL_ZH[foil] ? h("span", { class: "insp-kind", text: FOIL_ZH[foil] }) : null) : h("span", { text: T("文字卡面") }),
+				els.hd ? h("div", { class: "insp-hdline" }, els.hd) : null),
 			els.close);
-		els.motion = canMotion() ? btn("motion", "phone", "跟随手机", toggleMotion, { "aria-pressed": "false" }) : null;
-		els.bar = h("div", { class: "insp-bar" }, btn("home", "target", "回正", recenter), btn("flip", "flip", "翻面", flip), els.motion,
-			btn("back", "image", "卡背", function () {
+		els.motion = canMotion() ? btn("motion", "phone", T("跟随手机"), toggleMotion, { "aria-pressed": "false" }) : null;
+		els.bar = h("div", { class: "insp-bar" }, btn("home", "target", T("回正"), recenter), btn("flip", "flip", T("翻面"), flip), els.motion,
+			btn("back", "image", T("卡背"), function () {
 				const was = JSON.stringify(core.back());
 				backPicker({ onClose: function () { if (S.open && JSON.stringify(core.back()) !== was && side(total().yaw) === "front") flip(); } });
 			}));
-		const rootEl = h("div", { class: "insp", role: "dialog", "aria-modal": "true", "aria-label": "立体检视：" + (c ? c.name : "卡牌"), "data-side": "front", "data-foil": foil }, els.top, els.stage, els.hint, els.bar);
-		S.root = rootEl; S.els = els; S.view = { uid: view.uid, print: view.print || null }; S.foil = foil; S.open = true; S.css = {};
+		const rootEl = h("div", { class: "insp", role: "dialog", "aria-modal": "true", "aria-label": T("立体检视：{0}", c ? c.name : T("卡牌")), "data-side": "front", "data-foil": foil }, els.top, els.stage, els.hint, els.bar);
+		S.root = rootEl; S.els = els; S.view = { uid: view.uid, print: view.print || null }; S.foil = foil; S.open = true; S.css = {}; S.hd = hd;
 		S.pose = { yaw: 0, pitch: 0 }; S.vel = { yaw: 0, pitch: 0 }; S.coasting = false; S.anim = null; S.drag = null; S.taps = 0; S.dir = 1; S.last = 0;
 		S.hover = { yaw: 0, pitch: 0, toYaw: 0, toPitch: 0 };
 		S.motion = { on: false, base: null, yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, got: false, timer: 0 };
@@ -673,11 +964,13 @@ function install(App) {
 		}
 		requestAnimationFrame(function () { rootEl.classList.add("in"); });
 		try { els.close.focus({ preventScroll: true }); } catch (e) { /* older browsers */ }
+		hdStart();
 		return api;
 	}
 	function close(quiet) {
 		if (!S.open) return;
 		motionOff("");
+		hdStop();
 		const rootEl = S.root, done = S.onClose, before = S.before;
 		S.open = false;
 		if (S.raf) { cancelAnimationFrame(S.raf); S.raf = 0; }
@@ -705,7 +998,7 @@ function install(App) {
 		}
 		return box;
 	}
-	function nameOf() { return ownBack() ? "我的图片" : "自带的卡背"; }
+	function nameOf() { return ownBack() ? T("我的图片") : T("自带的卡背"); }
 	function backPicker(o) {
 		o = o || {};
 		const grid = h("div", { class: "back-grid" });
@@ -720,11 +1013,11 @@ function install(App) {
 		const fill = function () {
 			const b = core.back();
 			clear(grid);
-			grid.appendChild(tile(false, "自带的", "这个工具自己画的"));
-			grid.appendChild(tile(true, "我的图片", b.pic ? "只存在这台设备上" : "还没有，点这里上传"));
+			grid.appendChild(tile(false, T("自带的"), T("这个工具自己画的")));
+			grid.appendChild(tile(true, T("我的图片"), b.pic ? T("只存在这台设备上") : T("还没有，点这里上传")));
 			sheet.setButtons([
-				b.pic ? { label: "删除我的图片", kind: "ghost", onClick: function () { App.confirm("删除你上传的卡背图片？卡背换回工具自带的那张。", "删除", true).then(function (ok) { if (ok) dropPicture().then(fill, fill); }); } } : null,
-				{ label: busy ? "正在处理图片…" : (b.pic ? "换一张图片" : "上传图片"), kind: "primary", grow: true, icon: "image", disabled: busy, onClick: pickFile },
+				b.pic ? { label: T("删除我的图片"), kind: "ghost", onClick: function () { App.confirm(T("删除你上传的卡背图片？卡背换回工具自带的那张。"), T("删除"), true).then(function (ok) { if (ok) dropPicture().then(fill, fill); }); } } : null,
+				{ label: busy ? T("正在处理图片…") : (b.pic ? T("换一张图片") : T("上传图片")), kind: "primary", grow: true, icon: "image", disabled: busy, onClick: pickFile },
 			].filter(Boolean));
 		};
 		file.addEventListener("change", function () {
@@ -734,11 +1027,11 @@ function install(App) {
 			busy = true; fill();
 			takeIn(f).then(function (r) {
 				busy = false; if (!sheet.closed) fill();
-				App.toast(r.kept ? "卡背换好了" : "这个浏览器不让存图片：这张卡背用到关掉页面为止", r.kept ? 2000 : 3800);
+				App.toast(r.kept ? T("卡背换好了") : T("这个浏览器不让存图片：这张卡背用到关掉页面为止"), r.kept ? 2000 : 3800);
 			}, function (e) { busy = false; if (!sheet.closed) fill(); App.toast(String(e && e.message ? e.message : e), 3200, "bad"); });
 		});
-		sheet = App.sheet({ title: "卡背", sub: "立体检视时，把卡牌翻过来看到的那一面", className: "sheet-back",
-			body: [grid, file, h("p", { class: "muted small", text: "上传的图片按卡牌的形状从中间裁出一块，只存在这台设备的浏览器里，不会传到任何地方；导出备份时放在备份文件里。" })],
+		sheet = App.sheet({ title: T("卡背"), sub: T("立体检视时，把卡牌翻过来看到的那一面"), className: "sheet-back",
+			body: [grid, file, h("p", { class: "muted small", text: T("上传的图片按卡牌的形状从中间裁出一块，只存在这台设备的浏览器里，不会传到任何地方；导出备份时放在备份文件里。") })],
 			buttons: [], onClose: function () { if (o.onClose) o.onClose(); } });
 		fill();
 		return sheet;
@@ -746,15 +1039,21 @@ function install(App) {
 
 	const api = { open: open, close: close, isOpen: function () { return S.open; },
 		// what is on the screen, in numbers (the tests ask)
-		state: function () { const t = S.open ? total() : { yaw: 0, pitch: 0 }; return { open: S.open, yaw: t.yaw, pitch: t.pitch, side: side(t.yaw), foil: S.open ? S.foil : "", motion: S.motion.on, size: S.open ? S.size : null, moving: !!(S.open && (S.anim || S.coasting || S.raf || S.drag)), view: S.open ? S.view : null }; },
+		state: function () { const t = S.open ? total() : { yaw: 0, pitch: 0 }; return { open: S.open, yaw: t.yaw, pitch: t.pitch, side: side(t.yaw), foil: S.open ? S.foil : "", motion: S.motion.on, size: S.open ? S.size : null, moving: !!(S.open && (S.anim || S.coasting || S.raf || S.drag)), view: S.open ? S.view : null,
+			hd: S.open && S.hd ? { state: S.hd.state, why: S.hd.why, w: S.hd.w, h: S.hd.h, shown: !!(S.hd.img && S.hd.img.classList.contains("ok")), via: S.hd.from ? (S.hd.from.other ? "other" : "own") : "", tried: S.hd.tried.map(function (t) { return { set: t.set, no: t.no, res: t.res, w: t.w, h: t.h }; }) } : null,
+			hdKept: Array.from(hdKept.keys()), hdBad: Array.from(hdBad.keys()), hdSeen: Array.from(hdSeen.keys()) }; },
+		// the larger pictures that came, and the addresses nothing came from, are forgotten (the settings were changed)
+		forget: function () { hdKept.clear(); hdBad.clear(); hdSeen.clear(); },
 		backPicker: backPicker, thumb: thumb, nameOf: nameOf, ownBack: ownBack, takeIn: takeIn, dropPicture: dropPicture, useOwn: useOwn, backupImage: backupImage, restoreImage: restoreImage, reconcile: reconcile,
-		// after "delete everything": what this file still holds of the picture is let go of
-		reset: function () { forgetUrl(); changed(); } };
+		// after "delete everything": what this file still holds of the pictures is let go of
+		reset: function () { forgetUrl(); changed(); hdKept.clear(); hdBad.clear(); hdSeen.clear(); } };
 	App.inspect = api;
 	App.initInspect = function (c) { core = c; reconcile(); };
 }
 if (typeof window !== "undefined" && window.App) install(window.App);
 
 return { RATIO: RATIO, PITCH_MAX: PITCH_MAX, THICK: THICK, TURN: TURN, TIP: TIP, norm: norm, side: side, drag: drag, coast: coast, fling: fling, ease: ease, between: between, home: home, flipped: flipped, tilt: tilt,
-	shine: shine, foilOf: foilOf, FOIL_ZH: FOIL_ZH, FOIL_K: FOIL_K, foilAt: foilAt, fit: fit, EYE: EYE, REACH_W: REACH_W, REACH_H: REACH_H, FACE_H: FACE_H, MAX_W: MAX_W, rim: rim, backDrawing: backDrawing, BACK_W: BACK_W, BACK_H: BACK_H, crop: crop, keptSize: keptSize, PIC_W: PIC_W, PIC_MIN: PIC_MIN, install: install };
+	shine: shine, foilOf: foilOf, FOIL_ZH: FOIL_ZH, FOIL_K: FOIL_K, foilAt: foilAt, fit: fit, EYE: EYE, REACH_W: REACH_W, REACH_H: REACH_H, FACE_H: FACE_H, MAX_W: MAX_W, rim: rim, backDrawing: backDrawing, BACK_W: BACK_W, BACK_H: BACK_H, crop: crop, keptSize: keptSize, PIC_W: PIC_W, PIC_MIN: PIC_MIN,
+	hdNo: hdNo, hdStem: hdStem, hdSets: hdSets, hdUrls: hdUrls, hdClear: hdClear, hdAccept: hdAccept, hdSay: hdSay, HD_GAIN: HD_GAIN, HD_BASE_W: HD_BASE_W,
+	hdPlain: hdPlain, hdHome: hdHome, hdGrey: hdGrey, hdApart: hdApart, hdAlike: hdAlike, HD_CMP_W: HD_CMP_W, HD_CMP_H: HD_CMP_H, install: install };
 });

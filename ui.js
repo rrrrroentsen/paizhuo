@@ -40,6 +40,7 @@ const ICONS = {
 	gear: "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM4 12a8 8 0 0 1 .2-1.7L2.5 9l2-3.4 2 .8a8 8 0 0 1 2.9-1.7L9.8 2.5h4.4l.4 2.2a8 8 0 0 1 2.9 1.7l2-.8 2 3.4-1.7 1.3a8 8 0 0 1 0 3.4l1.7 1.3-2 3.4-2-.8a8 8 0 0 1-2.9 1.7l-.4 2.2H9.8l-.4-2.2a8 8 0 0 1-2.9-1.7l-2 .8-2-3.4 1.7-1.3A8 8 0 0 1 4 12z",
 	back: "M15 5l-7 7 7 7",
 	close: "M6 6l12 12M18 6L6 18",
+	globe: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3.3 9.5h17.4M3.3 14.5h17.4M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9z",
 	menu: "M4 7h16M4 12h16M4 17h16",
 	log: "M5 5h14M5 10h14M5 15h9M5 20h6",
 	check: "M5 12.5l4.5 4.5L19 7.5",
@@ -79,17 +80,20 @@ function icon(name, cls) {
 App.h = h; App.clear = clear; App.icon = icon;
 
 // ------------------------------------------------------------------ game vocabulary
-const TYPES = { G: ["草", "g"], R: ["火", "r"], W: ["水", "w"], L: ["雷", "l"], P: ["超", "p"], F: ["斗", "f"], D: ["恶", "d"], M: ["钢", "m"], Y: ["妖", "y"], N: ["龙", "n"], C: ["无", "c"] };
-const KIND_ZH = { Pokemon: "宝可梦", Item: "物品", Supporter: "支援者", Stadium: "竞技场", Tool: "宝可梦道具", "Basic Energy": "基本能量", "Special Energy": "特殊能量" };
-const STAGE_ZH = { Basic: "基础", "Stage 1": "1阶进化", "Stage 2": "2阶进化", VSTAR: "VSTAR", VMAX: "VMAX" };
-const STATUS_ZH = { poisoned: "毒", burned: "灼", asleep: "眠", paralyzed: "麻", confused: "乱" };
-const STATUS_FULL = { poisoned: "中毒", burned: "灼伤", asleep: "睡眠", paralyzed: "麻痹", confused: "混乱" };
+// a type: its name, the letter of its colour in the stylesheet, and what stands in its round symbol (one character:
+// the name itself in Chinese, the letter the game uses for it in English)
+const TYPES = { G: [T("草"), "g", T("草¦能量符号")], R: [T("火"), "r", T("火¦能量符号")], W: [T("水"), "w", T("水¦能量符号")], L: [T("雷"), "l", T("雷¦能量符号")], P: [T("超"), "p", T("超¦能量符号")], F: [T("斗"), "f", T("斗¦能量符号")],
+	D: [T("恶"), "d", T("恶¦能量符号")], M: [T("钢"), "m", T("钢¦能量符号")], Y: [T("妖"), "y", T("妖¦能量符号")], N: [T("龙"), "n", T("龙¦能量符号")], C: [T("无"), "c", T("无¦能量符号")] };
+const KIND_ZH = { Pokemon: T("宝可梦"), Item: T("物品"), Supporter: T("支援者"), Stadium: T("竞技场"), Tool: T("宝可梦道具"), "Basic Energy": T("基本能量"), "Special Energy": T("特殊能量") };
+const STAGE_ZH = { Basic: T("基础"), "Stage 1": T("1阶进化"), "Stage 2": T("2阶进化"), VSTAR: "VSTAR", VMAX: "VMAX" };
+const STATUS_ZH = { poisoned: T("毒"), burned: T("灼"), asleep: T("眠"), paralyzed: T("麻"), confused: T("乱") };
+const STATUS_FULL = { poisoned: T("中毒"), burned: T("灼伤"), asleep: T("睡眠"), paralyzed: T("麻痹"), confused: T("混乱") };
 App.TYPES = TYPES; App.KIND_ZH = KIND_ZH; App.STAGE_ZH = STAGE_ZH; App.STATUS_ZH = STATUS_ZH; App.STATUS_FULL = STATUS_FULL;
 
 function energy(letter, cls) {
 	const t = TYPES[letter];
 	if (!t) return h("span", { class: "en en-x" + (cls ? " " + cls : ""), text: letter === "" ? "" : "?" });
-	return h("span", { class: "en en-" + t[1] + (cls ? " " + cls : ""), title: t[0] + "能量", text: t[0] });
+	return h("span", { class: "en en-" + t[1] + (cls ? " " + cls : ""), title: T("{0}能量", t[0]), text: t[2] });
 }
 function cost(str, cls) {
 	const box = h("span", { class: "cost" + (cls ? " " + cls : "") });
@@ -113,8 +117,8 @@ function kindLine(c) {
 	if (!c) return "";
 	if (c.card_type === "Pokemon") {
 		const parts = [STAGE_ZH[c.stage] || c.stage || ""];
-		if (c.mechanic === "Radiant") parts.push("光辉");
-		if (c.evolves_from) parts.push("由 " + c.evolves_from + " 进化");
+		if (c.mechanic === "Radiant") parts.push(T("光辉"));
+		if (c.evolves_from) parts.push(T("由 {0} 进化", c.evolves_from));
 		return parts.filter(Boolean).join(" · ");
 	}
 	return (KIND_ZH[c.card_type] || c.card_type) + (c.mechanic === "ACE SPEC" ? " · ACE SPEC" : "");
@@ -127,30 +131,116 @@ function rarityClass(r) {
 App.rarityClass = rarityClass;
 
 // ------------------------------------------------------------------ cards
-// Every card is drawn as text first; the picture (loaded from the public dataset at run time) goes on top when it
-// arrives and simply disappears again if it cannot be loaded.
+// Every card is drawn as text first; the picture goes on top when it arrives and simply disappears again if it
+// cannot be loaded. In Chinese the picture comes from the public dataset. In another language the picture of that
+// language's printing is asked for first, at the address cards-xx.json gives; if it does not come the Chinese
+// picture is shown, and if that does not come either the text stays.
 const imgCache = new Map();
 const failedUrls = new Set();
-function imgFor(key, url) {
+// How the other language's pictures are asked for:
+//   "cors"   the way the Chinese ones are, which lets this tool keep them on the device for offline use;
+//   "plain"  merely shown (the browser keeps them as it sees fit) - where the other site does not allow the first
+//            (found out on the first pictures; core.js keeps a note of it for a week, so that the next visits
+//            begin this way);
+//   "off"    not at all for the rest of this visit: several did not come and none ever has (no connection, or the
+//            other site refuses), and every card would otherwise wait for an answer first.
+const langPic = { mode: "plain", ok: 0, bad: 0 };                      // (which of the first two it begins with is set when the cards are there, in App.start)
+const LANG_PIC_GIVE_UP = 4;
+App.langPic = langPic;
+// the pictures to try for a printing of a card, in order: [{ url, cors, lang }]
+function picturesOf(view, size) {
+	const out = [];
+	if (!view || !view.print || !core.prefs().images) return out;
+	if (core.langPics() && langPic.mode !== "off") {
+		const lp = core.langPrint(view.uid, view.print);
+		const url = lp ? (size === "l" || size === "i" ? lp.large : lp.small) : "";
+		if (url && !failedUrls.has(url)) out.push({ url: url, cors: langPic.mode === "cors", lang: true });
+	}
+	const zh = core.imageUrl(view.print);
+	if (zh && !failedUrls.has(zh)) out.push({ url: zh, cors: true, lang: false });
+	return out;
+}
+App.picturesOf = picturesOf;
+function imgFor(key, list) {
+	const id = list.map(function (x) { return x.url; }).join(" ");
 	let img = imgCache.get(key);
-	if (!img || img.dataset.src !== url) {
-		img = h("img", { class: "card-img", alt: "", draggable: "false", decoding: "async", crossorigin: "anonymous", referrerpolicy: "no-referrer" });
-		img.dataset.src = url;
-		img.addEventListener("error", function () { failedUrls.add(url); img.remove(); });
-		img.addEventListener("load", function () { img.classList.add("ok"); });
-		img.src = url;
+	if (!img || img.dataset.src !== id) {
+		img = h("img", { class: "card-img", alt: "", draggable: "false", decoding: "async", referrerpolicy: "no-referrer" });
+		img.dataset.src = id;
+		const todo = list.slice();
+		let now = null;
+		const next = function () {
+			now = todo.shift() || null;
+			if (!now) { img.remove(); return; }
+			if (now.cors) img.crossOrigin = "anonymous"; else img.removeAttribute("crossorigin");
+			img.dataset.from = now.lang ? "lang" : "zh";
+			img.src = now.url;
+		};
+		img.addEventListener("error", function () {
+			if (!now) return;
+			// perhaps the other site only does not allow its picture to be kept: ask once more, plainly
+			if (now.lang && now.cors) { todo.unshift({ url: now.url, cors: false, lang: true, again: true }); next(); return; }
+			failedUrls.add(now.url);
+			if (now.lang && ++langPic.bad >= LANG_PIC_GIVE_UP && !langPic.ok) langPic.mode = "off";
+			next();
+		});
+		img.addEventListener("load", function () {
+			if (now && now.lang) { langPic.ok++; langPic.bad = 0; if (now.again && langPic.mode === "cors") { langPic.mode = "plain"; core.noteLangPicPlain(); } }
+			img.classList.add("ok");
+		});
+		next();
 		imgCache.set(key, img);
 		if (imgCache.size > 900) { const first = imgCache.keys().next().value; imgCache.delete(first); }
 	}
 	return img;
 }
+// The mark of a rarity as it is shown: the letters the cards carry (C, RR, SAR ...) are the same everywhere; only the
+// Chinese lists' own word for a card that carries none is a word.
+function rarityText(r) { r = String(r || ""); return r.indexOf(Z("无标记")) >= 0 ? r.replace(Z("无标记"), T("无标记")) : r; }
+App.rarityText = rarityText;
+// What a printing is shown as: the mark of its rarity, where it is from, and what has to be said about it.
+//   { rarity, where, zh, note, lp }
+// In Chinese (and where the Chinese pictures are kept) that is the Chinese printing itself. In another language it
+// is the printing of that language which stands for it (lp): the one with the same picture, or - note says so -
+// the card's regular printing over there, whose rarity mark is then that of a Chinese printing with that picture.
+// zh: "where" is Chinese text although the language is another one (there is no printing of that language).
+function printShown(uid, ref) {
+	const all = core.printsOf(uid);
+	const p = ref ? all.find(function (x) { return x[0] === ref[0] && x[1] === ref[1]; }) : null;
+	if (!p) return null;
+	const pi = core.printInfo(p);
+	const lp = core.langPics() ? core.langPrint(uid, ref) : null;
+	if (!lp) return { rarity: pi.rarity, where: pi.collection + (pi.number ? " · " + pi.number : ""), zh: core.cardLang !== "zh", note: "", lp: null };
+	let rarity = pi.rarity;
+	if (!lp.same) { const q = lp.like ? all.find(function (x) { return x[0] === lp.like[0] && x[1] === lp.like[1]; }) : null; rarity = q ? (q[3] || "") : ""; }
+	return { rarity: rarity, where: lp.name + (lp.number ? " · " + lp.number : ""), zh: false, lp: lp,
+		note: lp.same ? "" : T("这个版本在这种语言里没有同一张图的印刷，这里显示的是这张卡在这种语言里的普通版本。") };
+}
+App.printShown = printShown;
+// the line under a card's text that says which printing it is
+function printLine(uid, ref) {
+	const s = printShown(uid, ref);
+	if (!s) return null;
+	const where = h("span", { class: "print-where", raw: s.where });
+	if (s.zh) where.lang = "zh-CN";
+	const line = h("div", { class: "print-line" }, s.rarity || !s.lp ? h("span", { class: "rar " + rarityClass(s.rarity), text: rarityText(s.rarity) || "—" }) : null, where);
+	return s.note ? [line, h("p", { class: "muted small print-note", text: s.note })] : line;
+}
+App.printLine = printLine;
 App.dropImages = function () { imgCache.clear(); };
 
-function face(c, size) {
+// A piece of a card's own words that is still Chinese on screen although the language is another one (a card that has
+// no version in that language: its name may be known from other cards, the rest stays as it is) is marked as Chinese.
+function zhMark(el, raw) {
+	if (core.cardLang !== "zh" && typeof raw === "string" && /[\u3400-\u9fff]/.test(raw) && core.zhText(raw) === raw) el.lang = "zh-CN";
+	return el;
+}
+function face(c, size, plain) {
 	const f = h("div", { class: "face" });
-	if (!c) { f.appendChild(h("div", { class: "face-name", text: "？" })); return f; }
+	const own = plain ? zhMark : function (el) { return el; };          // plain: the card is shown in Chinese although the language is another one
+	if (!c) { f.appendChild(h("div", { class: "face-name", text: T("？") })); return f; }
 	const isPk = c.card_type === "Pokemon";
-	const top = h("div", { class: "face-top" }, h("span", { class: "face-name", text: c.name }));
+	const top = h("div", { class: "face-top" }, own(h("span", { class: "face-name", text: c.name }), c.name));
 	if (isPk) top.appendChild(h("span", { class: "face-hp", text: String(c.hp || "") }));
 	f.appendChild(top);
 	if (size === "s" || size === "b" || size === "xs") {
@@ -160,13 +250,13 @@ function face(c, size) {
 	f.appendChild(h("div", { class: "face-kind", text: kindLine(c) }));
 	const body = h("div", { class: "face-body" });
 	if (isPk) {
-		for (const ab of c.abilities || []) body.appendChild(h("div", { class: "face-ab" }, h("b", { text: "特性" }), " " + ab.name));
+		for (const ab of c.abilities || []) body.appendChild(h("div", { class: "face-ab" }, h("b", { text: T("特性") }), " ", own(h("span", { text: ab.name }), ab.name)));
 		for (const at of c.attacks || []) {
-			body.appendChild(h("div", { class: "face-at" }, cost(at.cost, "sm"), h("span", { class: "face-at-name", text: at.name }), h("span", { class: "face-at-dmg", text: at.damage || "" })));
+			body.appendChild(h("div", { class: "face-at" }, cost(at.cost, "sm"), own(h("span", { class: "face-at-name", text: at.name }), at.name), h("span", { class: "face-at-dmg", text: at.damage || "" })));
 		}
 	} else {
 		const text = String(c.description || "").replace(/\s+/g, " ").trim();
-		if (text) body.appendChild(h("div", { class: "face-text", text: text }));
+		if (text) body.appendChild(own(h("div", { class: "face-text", text: text }), text));
 		else if (c.energy_provides) { body.className = "face-body face-big"; body.appendChild(energy(String(c.energy_provides).charAt(0))); }     // basic energy: just its symbol
 	}
 	if (body.firstChild) f.appendChild(body);
@@ -179,15 +269,14 @@ function cardEl(view, opts) {
 	const size = opts.size || "m";
 	const c = view && view.uid ? core.card(view.uid) : null;
 	const el = h("div", { class: "card card-" + size + " " + typeClass(c) });
-	el.appendChild(face(c, size));
-	const prefs = core.prefs();
-	if (c && prefs.images && !opts.noImg && view.print) {
-		const url = core.imageUrl(view.print);
-		if (url && !failedUrls.has(url)) el.appendChild(imgFor((opts.key || "c") + ":" + (view.id != null ? view.id : view.uid) + ":" + size, url));
+	el.appendChild(face(c, size, !!c && !core.hasLang(view.uid)));        // (a card that has no version in the language in use: its words are Chinese)
+	if (c && !opts.noImg && view.print) {
+		const list = picturesOf(view, size);
+		if (list.length) el.appendChild(imgFor((opts.key || "c") + ":" + (view.id != null ? view.id : view.uid) + ":" + size, list));
 	}
 	if (opts.badge && view.print) {
-		const p = core.printsOf(view.uid).find((x) => x[0] === view.print[0] && x[1] === view.print[1]);
-		if (p && p[3] && core.rarityRank(p[3]) >= 76) el.appendChild(h("span", { class: "rar " + rarityClass(p[3]), text: p[3] }));
+		const shownAs = printShown(view.uid, view.print);
+		if (shownAs && shownAs.rarity && core.rarityRank(shownAs.rarity) >= 76) el.appendChild(h("span", { class: "rar " + rarityClass(shownAs.rarity), text: rarityText(shownAs.rarity) }));
 	}
 	return el;
 }
@@ -206,31 +295,34 @@ App.animOn = function () {
 function cardText(uid) {
 	const c = core.card(uid);
 	const box = h("div", { class: "ctext " + typeClass(c) });
-	if (!c) { box.appendChild(h("p", { text: "没有这张卡的数据" })); return box; }
+	if (!c) { box.appendChild(h("p", { text: T("没有这张卡的数据") })); return box; }
 	const isPk = c.card_type === "Pokemon";
-	const head = h("div", { class: "ctext-head" }, h("h3", { text: c.name }));
+	const own = core.hasLang(uid) ? function (el) { return el; } : zhMark;          // (see zhMark)
+	const head = h("div", { class: "ctext-head" }, own(h("h3", { text: c.name }), c.name));
 	if (isPk) head.appendChild(h("span", { class: "ctext-hp" }, "HP ", h("b", { text: String(c.hp) }), energy(c.energy_type, "sm")));
 	box.appendChild(head);
-	box.appendChild(h("div", { class: "ctext-kind" }, kindLine(c), c.name_en ? h("span", { class: "en-name", raw: "　" + c.name_en }) : null));
+	// (in Chinese the English name stands beside the kind; a card shown in another language has its name there already)
+	box.appendChild(h("div", { class: "ctext-kind" }, kindLine(c), c.name_en && core.cardLang === "zh" ? h("span", { class: "en-name", raw: "　" + c.name_en }) : null));
 	if (isPk) {
 		for (const ab of c.abilities || []) {
-			box.appendChild(h("div", { class: "ctext-block" }, h("div", { class: "ctext-row" }, h("span", { class: "tag tag-ab", text: "特性" }), h("b", { text: ab.name })), h("p", { text: ab.text || "" })));
+			box.appendChild(h("div", { class: "ctext-block" }, h("div", { class: "ctext-row" }, h("span", { class: "tag tag-ab", text: T("特性") }), own(h("b", { text: ab.name }), ab.name)), own(h("p", { text: ab.text || "" }), ab.text || "")));
 		}
 		for (const at of c.attacks || []) {
-			box.appendChild(h("div", { class: "ctext-block" }, h("div", { class: "ctext-row" }, cost(at.cost), h("b", { text: at.name }), at.is_vstar_power ? h("span", { class: "tag", text: "VSTAR力量" }) : null, h("span", { class: "ctext-dmg", text: at.damage || "" })), at.text ? h("p", { text: at.text }) : null));
+			box.appendChild(h("div", { class: "ctext-block" }, h("div", { class: "ctext-row" }, cost(at.cost), own(h("b", { text: at.name }), at.name), at.is_vstar_power ? h("span", { class: "tag", text: T("VSTAR力量") }) : null, h("span", { class: "ctext-dmg", text: at.damage || "" })), at.text ? own(h("p", { text: at.text }), at.text) : null));
 		}
 		const foot = h("div", { class: "ctext-foot" });
-		foot.appendChild(h("span", null, "弱点 ", c.weakness_energy ? [energy(c.weakness_energy, "sm"), " " + (c.weakness_value || "")] : "—"));
-		foot.appendChild(h("span", null, "抗性 ", c.resistance_energy ? [energy(c.resistance_energy, "sm"), " " + (c.resistance_value || "")] : "—"));
+		foot.appendChild(h("span", null, T("弱点 "), c.weakness_energy ? [energy(c.weakness_energy, "sm"), " " + (c.weakness_value || "")] : "—"));
+		foot.appendChild(h("span", null, T("抗性 "), c.resistance_energy ? [energy(c.resistance_energy, "sm"), " " + (c.resistance_value || "")] : "—"));
 		const rc = Number(c.retreat_cost) || 0;
-		foot.appendChild(h("span", null, "撤退 ", rc ? cost("C".repeat(rc), "sm") : "0"));
+		foot.appendChild(h("span", null, T("撤退 "), rc ? cost("C".repeat(rc), "sm") : "0"));
 		box.appendChild(foot);
-		if (c.mechanic === "ex" || c.mechanic === "V") box.appendChild(h("p", { class: "ctext-rule", text: "宝可梦" + c.mechanic + "规则：昏厥时，对手拿取2张奖赏卡。" }));
+		if (c.mechanic === "ex" || c.mechanic === "V") box.appendChild(h("p", { class: "ctext-rule", text: T("宝可梦{0}规则：昏厥时，对手拿取2张奖赏卡。", c.mechanic) }));
 	} else {
-		for (const para of String(c.description || "").split(/\n\s*\n/)) if (para.trim()) box.appendChild(h("p", { class: "ctext-desc", text: para.trim() }));
-		if (c.card_type === "Supporter") box.appendChild(h("p", { class: "ctext-rule", text: "支援者：自己的回合只能使用1张。" }));
-		if (c.mechanic === "ACE SPEC") box.appendChild(h("p", { class: "ctext-rule", text: "ACE SPEC：卡组里只能放1张。" }));
+		for (const para of String(c.description || "").split(/\n\s*\n/)) if (para.trim()) box.appendChild(own(h("p", { class: "ctext-desc", text: para.trim() }), para.trim()));
+		if (c.card_type === "Supporter") box.appendChild(h("p", { class: "ctext-rule", text: T("支援者：自己的回合只能使用1张。") }));
+		if (c.mechanic === "ACE SPEC") box.appendChild(h("p", { class: "ctext-rule", text: T("ACE SPEC：卡组里只能放1张。") }));
 	}
+	if (!core.hasLang(uid)) box.appendChild(h("p", { class: "muted small lang-note", text: T("这张卡没有这种语言的版本，照旧显示中文。") }));
 	return box;
 }
 App.cardText = cardText;
@@ -240,12 +332,12 @@ App.cardText = cardText;
 function bigCard(view, card) {
 	if (!App.inspect) return card;
 	const c = core.card(view.uid), v = { uid: view.uid, print: view.print || null };
-	return h("button", { type: "button", class: "big-card", "data-act": "inspect", "aria-label": "立体检视：" + (c ? c.name : "卡牌"), onclick: function () { App.inspect.open(v); } }, card, h("span", { class: "big-hint" }, icon("cube"), "立体检视"));
+	return h("button", { type: "button", class: "big-card", "data-act": "inspect", "aria-label": T("立体检视：{0}", c ? c.name : T("卡牌")), onclick: function () { App.inspect.open(v); } }, card, h("span", { class: "big-hint" }, icon("cube"), T("立体检视")));
 }
 function inspectButton(view) {
 	if (!App.inspect) return null;
 	const v = { uid: view.uid, print: view.print || null };
-	return h("button", { type: "button", class: "btn btn-ghost btn-sm insp-open", "data-act": "inspect", onclick: function () { App.inspect.open(v); } }, icon("cube"), "立体检视");
+	return h("button", { type: "button", class: "btn btn-ghost btn-sm insp-open", "data-act": "inspect", onclick: function () { App.inspect.open(v); } }, icon("cube"), T("立体检视"));
 }
 App.bigCard = bigCard; App.inspectButton = inspectButton;
 
@@ -253,20 +345,16 @@ App.bigCard = bigCard; App.inspectButton = inspectButton;
 App.showCard = function (view, extra) {
 	const c = core.card(view.uid);
 	// with pictures off the big card would only repeat the text below it
-	const showBig = core.prefs().images && view.print && core.imageUrl(view.print);
+	const showBig = core.prefs().images && view.print && picturesOf(view, "l").length;
 	const big = showBig ? bigCard(view, cardEl(view, { size: "l", key: "detail" })) : null;
 	const info = h("div", { class: "detail-info" }, cardText(view.uid));
-	const prints = core.printsOf(view.uid);
-	if (view.print) {
-		const p = prints.find((x) => x[0] === view.print[0] && x[1] === view.print[1]);
-		if (p) { const pi = core.printInfo(p); info.appendChild(h("div", { class: "print-line" }, h("span", { class: "rar " + rarityClass(pi.rarity), text: pi.rarity || "—" }), h("span", { text: pi.collection + (pi.number ? " · " + pi.number : "") }))); }
-	}
-	if (c && core.cardStatus(view.uid) === "unimplemented") info.appendChild(h("p", { class: "warn", text: "这张卡的效果在规则引擎里还没有实现，对战时只会按白板处理。" }));
+	if (view.print) append(info, printLine(view.uid, view.print));
+	if (c && core.cardStatus(view.uid) === "unimplemented") info.appendChild(h("p", { class: "warn", text: T("这张卡的效果在规则引擎里还没有实现，对战时只会按白板处理。") }));
 	const autoNote = App.autoNote(view.uid);
 	if (autoNote) info.appendChild(h("p", { class: "muted small auto-note", text: autoNote }));
 	if (!big && c) append(info, inspectButton(view));
 	if (extra) append(info, extra);
-	return App.sheet({ title: c ? c.name : "卡牌", className: "sheet-detail", body: h("div", { class: "detail" + (big ? "" : " detail-text") }, big ? h("div", { class: "detail-card" }, big) : null, info) });
+	return App.sheet({ title: c ? c.name : T("卡牌"), className: "sheet-detail", body: h("div", { class: "detail" + (big ? "" : " detail-text") }, big ? h("div", { class: "detail-card" }, big) : null, info) });
 };
 
 // ------------------------------------------------------------------ sheets (bottom sheet on phones, dialog on wide screens)
@@ -281,9 +369,9 @@ App.sheet = function (o) {
 	const head = h("div", { class: "sheet-head" });
 	const titleBox = h("div", { class: "sheet-title" }, h("h2", { text: o.title || "" }), o.sub ? h("p", { text: o.sub }) : null);
 	head.appendChild(titleBox);
-	if (o.peek) head.appendChild(h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: function () { ctl.minimize(true); } }, icon("eye"), "看牌桌"));
+	if (o.peek) head.appendChild(h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: function () { ctl.minimize(true); } }, icon("eye"), T("看牌桌")));
 	const closable = o.closable !== false;
-	if (closable) head.appendChild(h("button", { type: "button", class: "btn-icon", "aria-label": "关闭", onclick: function () { ctl.close("x"); } }, icon("close")));
+	if (closable) head.appendChild(h("button", { type: "button", class: "btn-icon", "aria-label": T("关闭"), onclick: function () { ctl.close("x"); } }, icon("close")));
 	sheet.appendChild(head);
 	const body = h("div", { class: "sheet-body" });
 	append(body, o.body);
@@ -304,7 +392,7 @@ App.sheet = function (o) {
 	ctl.setTitle = function (t, s) { clear(titleBox); titleBox.appendChild(h("h2", { text: t || "" })); if (s) titleBox.appendChild(h("p", { text: s })); };
 	wrap.appendChild(h("div", { class: "sheet-shade", onclick: function () { if (closable && !o.modal) ctl.close("shade"); } }));
 	wrap.appendChild(sheet);
-	const pill = h("button", { type: "button", class: "sheet-pill", onclick: function () { ctl.minimize(false); } }, icon("back", "up"), o.pillLabel || "回到选择");
+	const pill = h("button", { type: "button", class: "sheet-pill", onclick: function () { ctl.minimize(false); } }, icon("back", "up"), o.pillLabel || T("回到选择"));
 	wrap.appendChild(pill);
 	ctl.minimize = function (on) { ctl.min = !!on; wrap.classList.toggle("min", ctl.min); if (o.onMinimize) o.onMinimize(ctl.min); };
 	ctl.close = function (why) {
@@ -333,10 +421,10 @@ App.confirm = function (text, okLabel, danger, title) {
 	return new Promise(function (resolve) {
 		let answered = false;
 		App.sheet({
-			title: title || "确认", className: "sheet-confirm", body: h("p", { class: "confirm-text", text: text }),
+			title: title || T("确认"), className: "sheet-confirm", body: h("p", { class: "confirm-text", text: text }),
 			buttons: [
-				{ label: "取消", kind: "plain", onClick: function (s) { answered = true; s.close(); resolve(false); } },
-				{ label: okLabel || "确定", kind: danger ? "danger" : "primary", grow: true, onClick: function (s) { answered = true; s.close(); resolve(true); } },
+				{ label: T("取消"), kind: "plain", onClick: function (s) { answered = true; s.close(); resolve(false); } },
+				{ label: okLabel || T("确定"), kind: danger ? "danger" : "primary", grow: true, onClick: function (s) { answered = true; s.close(); resolve(true); } },
 			],
 			onClose: function () { if (!answered) resolve(false); },
 		});
@@ -356,7 +444,7 @@ App.toast = function (text, ms, kind) {
 
 // ------------------------------------------------------------------ navigation
 const root = document.getElementById("app");
-const TABS = [["home", "对战", "play"], ["decks", "卡组", "decks"], ["records", "战绩", "chart"], ["settings", "设置", "gear"]];
+const TABS = [["home", T("对战"), "play"], ["decks", T("卡组¦页面名"), "decks"], ["records", T("战绩"), "chart"], ["settings", T("设置"), "gear"]];
 App.views = {};
 let currentView = "";
 function parseHash() {
@@ -396,7 +484,7 @@ function page(title, opts) {
 	opts = opts || {};
 	const main = h("main", { class: "page" + (opts.className ? " " + opts.className : "") });
 	const head = h("header", { class: "page-head" });
-	if (opts.back) head.appendChild(h("button", { type: "button", class: "btn-icon", "aria-label": "返回", onclick: function () { if (typeof opts.back === "function") opts.back(); else App.go(opts.back === true ? "" : opts.back); } }, icon("back")));
+	if (opts.back) head.appendChild(h("button", { type: "button", class: "btn-icon", "aria-label": T("返回"), onclick: function () { if (typeof opts.back === "function") opts.back(); else App.go(opts.back === true ? "" : opts.back); } }, icon("back")));
 	head.appendChild(h("div", { class: "page-title" }, h("h1", { text: title }), opts.sub ? h("p", { text: opts.sub }) : null));
 	if (opts.actions) append(head, opts.actions);
 	main.appendChild(head);
@@ -408,32 +496,32 @@ function page(title, opts) {
 App.page = page;
 
 // ------------------------------------------------------------------ shared pieces
-function deckName(id) { const d = core.deckJson(id); return d ? (d.deck_name || "卡组 " + id) : "（已删除的卡组）"; }
+function deckName(id) { const d = core.deckJson(id); return d ? (d.deck_name || T("卡组 {0}", id)) : T("（已删除的卡组）"); }
 App.deckName = deckName;
 function fmtDate(t) {
 	const d = new Date(t);
 	const p = (n) => String(n).padStart(2, "0");
-	return (d.getMonth() + 1) + "月" + d.getDate() + "日 " + p(d.getHours()) + ":" + p(d.getMinutes());
+	return T("{0}月{1}日 {2}:{3}", d.getMonth() + 1, d.getDate(), p(d.getHours()), p(d.getMinutes()));
 }
 App.fmtDate = fmtDate;
-const PILOT_ZH = { tuned: "专属打法", archetype: "同系打法", general: "通用打法", generic: "通用打法" };
-App.pilotLabel = function (deckId) { return PILOT_ZH[core.aiPilotKind(deckId)] || "通用打法"; };
+const PILOT_ZH = { tuned: T("专属打法"), archetype: T("同系打法"), general: T("通用打法"), generic: T("通用打法") };
+App.pilotLabel = function (deckId) { return PILOT_ZH[core.aiPilotKind(deckId)] || T("通用打法"); };
 
 // what to say about a card that was added from the official card list rather than implemented by the engine's authors
 App.autoNote = function (uid) {
 	const k = core.autoKind(uid);
-	if (k === "wired") return "补录卡：招式效果是照着规则引擎里文字相同的卡接上的（只换了数字）。要是发现和卡面写的不一样，以卡面为准。";
-	if (k === "plain") return "补录卡：招式没有附带效果，按卡面的数值结算。";
-	if (k === "trainer") return "补录卡：开源项目没有做这张卡，效果是这个工具照卡面文字接上的。";
+	if (k === "wired") return T("补录卡：招式效果是照着规则引擎里文字相同的卡接上的（只换了数字）。要是发现和卡面写的不一样，以卡面为准。");
+	if (k === "plain") return T("补录卡：招式没有附带效果，按卡面的数值结算。");
+	if (k === "trainer") return T("补录卡：开源项目没有做这张卡，效果是这个工具照卡面文字接上的。");
 	return "";
 };
 
 // ------------------------------------------------------------------ the four levels and their colours
 const LEVELS = [
-	{ n: 1, name: "白", word: "入门", note: "常常漏掉该做的事：忘了攻击、忘了用特性和训练家卡，出牌也时常不是最好的那一步。" },
-	{ n: 2, name: "绿", word: "休闲", note: "同样会犯迷糊，只是少得多。" },
-	{ n: 3, name: "紫", word: "稳健", note: "按这副卡组的打法认真打，偶尔才有一次疏漏。" },
-	{ n: 4, name: "金", word: "认真", note: "不犯疏漏；结束回合前会把还能做的事在心里试一遍，能多拿奖赏卡或直接赢就换打法。不偷看你的手牌和牌库。" }
+	{ n: 1, name: T("白"), word: T("入门"), note: T("常常漏掉该做的事：忘了攻击、忘了用特性和训练家卡，出牌也时常不是最好的那一步。") },
+	{ n: 2, name: T("绿"), word: T("休闲"), note: T("同样会犯迷糊，只是少得多。") },
+	{ n: 3, name: T("紫"), word: T("稳健"), note: T("按这副卡组的打法认真打，偶尔才有一次疏漏。") },
+	{ n: 4, name: T("金"), word: T("认真"), note: T("不犯疏漏；结束回合前会把还能做的事在心里试一遍，能多拿奖赏卡或直接赢就换打法。不偷看你的手牌和牌库。") }
 ];
 App.levels = LEVELS;
 App.levelInfo = function (n) { return LEVELS[core.levelOf(n) - 1]; };
@@ -443,7 +531,7 @@ App.levelChip = function (n, text) { const L = App.levelInfo(n); return h("span"
 // the four marks of a deck: lit where the player has won with it against that level
 App.deckMarks = function (deckId) {
 	const p = core.progress(deckId);
-	const box = h("span", { class: "lv-marks", role: "img", "aria-label": p.top ? "赢过的档次：" + LEVELS.filter((L) => p.wins[L.n - 1] > 0).map((L) => L.name).join("、") : "还没有赢过" });
+	const box = h("span", { class: "lv-marks", role: "img", "aria-label": p.top ? T("赢过的档次：{0}", LEVELS.filter((L) => p.wins[L.n - 1] > 0).map((L) => L.name).join(T("、"))) : T("还没有赢过") });
 	for (const L of LEVELS) box.appendChild(App.levelDot(L.n, p.wins[L.n - 1] > 0));
 	return box;
 };
@@ -454,26 +542,60 @@ function deckChip(id, label, onPick, marks) {
 	const d = core.listDecks().find((x) => x.id === Number(id));
 	const el = h("button", { type: "button", class: "deck-chip" + (marks && d && App.deckTop(d.id) ? " top" + App.deckTop(d.id) : ""), onclick: onPick },
 		h("span", { class: "deck-chip-label", text: label }),
-		h("span", { class: "deck-chip-name", text: d ? d.name : "选择卡组" }),
-		h("span", { class: "deck-chip-sub" }, d ? (d.kind === "precon" ? "预组" : (d.kind === "user" ? "我的卡组" : "环境卡组")) + " · " + d.total + " 张" : "", marks && d ? App.deckMarks(d.id) : null),
+		h("span", { class: "deck-chip-name", text: d ? d.name : T("选择卡组") }),
+		h("span", { class: "deck-chip-sub" }, d ? T("{0} · {1} 张", d.kind === "precon" ? T("预组") : (d.kind === "user" ? T("我的卡组") : T("环境卡组")), d.total) : "", marks && d ? App.deckMarks(d.id) : null),
 		icon("swap"));
 	return el;
 }
 App.deckChip = deckChip;
 
+// ------------------------------------------------------------------ language
+// The three languages, each named in its own writing. Choosing one keeps it and loads the page again: the words of a
+// language come in before the interface is built.
+App.setLang = function (lang) {
+	if (core.LANGS.indexOf(lang) < 0) return;
+	const same = lang === T.lang;
+	core.setPrefs({ lang: lang });
+	if (same) render(); else location.reload();
+};
+function langButtons(cls) {
+	const box = h("div", { class: "seg seg-lang" + (cls ? " " + cls : ""), role: "radiogroup", "aria-label": "Language" });
+	for (const l of core.LANGS) {
+		box.appendChild(h("button", { type: "button", class: "seg-item" + (l === T.lang ? " on" : ""), role: "radio", "aria-checked": l === T.lang ? "true" : "false", lang: T.htmlLang[l], "data-lang": l,
+			onclick: function () { App.setLang(l); } }, T.names[l]));
+	}
+	return box;
+}
+// lang: off - this heading has to be readable to someone who cannot read the language the tool is in
+const LANG_WORDS = [["en", "Language"], ["zh-CN", "语言"], ["ja", "言語"]];
+// lang: on
+// (each word is marked with the language it is in, as the names on the buttons are)
+function langHead(tag) {
+	const el = h(tag);
+	LANG_WORDS.forEach(function (w, i) { if (i) el.appendChild(document.createTextNode(" · ")); el.appendChild(h("span", { lang: w[0], raw: w[1] })); });
+	return el;
+}
+
 // ------------------------------------------------------------------ home
 App.views.home = function () {
 	const prefs = core.prefs();
-	const main = page("牌桌", { sub: "个人练牌 · 和电脑对手打" });
+	const main = page(T("牌桌"), { sub: T("个人练牌 · 和电脑对手打") });
 	const body = main.body;
+	// until a language was chosen on this device: the choice, at the very top
+	if (!core.lang()) {
+		body.appendChild(h("section", { class: "panel panel-lang", "data-row": "lang-first" },
+			h("div", { class: "lang-head" }, icon("globe"), langHead("b")),
+			langButtons(),
+			h("p", { class: "muted small", text: T("这个选择会记在这台设备上，之后可以在「设置」里改。") })));
+	}
 	const saved = App.savedMatch ? App.savedMatch() : null;
 	if (saved) {
 		body.appendChild(h("section", { class: "panel panel-accent" },
 			h("div", { class: "panel-row" },
-				h("div", null, h("h2", { text: "有一局还没打完" }), h("p", { class: "muted", text: deckName(saved.playerDeck) + "  对  " + deckName(saved.aiDeck) })),
+				h("div", null, h("h2", { text: T("有一局还没打完") }), h("p", { class: "muted", text: T("{0}  对  {1}", deckName(saved.playerDeck), deckName(saved.aiDeck)) })),
 				h("div", { class: "btn-col" },
-					h("button", { type: "button", class: "btn btn-primary", onclick: function () { App.resumeMatch(); } }, icon("play"), "继续"),
-					h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: function () { App.confirm("放弃这一局？不会记入战绩。", "放弃", true).then(function (ok) { if (ok) { App.dropSavedMatch(); render(); } }); } }, "放弃")))));
+					h("button", { type: "button", class: "btn btn-primary", onclick: function () { App.resumeMatch(); } }, icon("play"), T("继续")),
+					h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: function () { App.confirm(T("放弃这一局？不会记入战绩。"), T("放弃"), true).then(function (ok) { if (ok) { App.dropSavedMatch(); render(); } }); } }, T("放弃"))))));
 	}
 	const lesson = App.tutorCard && App.tutor ? App.tutor.status() : null;
 	const newHere = !!lesson && !lesson.done && !lesson.skip && !lesson.going && !saved && !core.records().length;
@@ -482,57 +604,57 @@ App.views.home = function () {
 	const has = (id) => all.some((d) => d.id === Number(id));
 	let me = has(prefs.lastPlayerDeck) ? prefs.lastPlayerDeck : 9900005;
 	let ai = prefs.lastAiDeck === 0 || has(prefs.lastAiDeck) ? prefs.lastAiDeck : 9900001;
-	const start = h("section", { class: "panel" }, h("h2", { text: "开一局" }));
-	const meChip = deckChip(me, "我用", function () { App.pickDeck({ title: "选择我的卡组", current: me }).then(function (id) { if (id != null) { core.setPrefs({ lastPlayerDeck: id }); render(); } }); }, true);
+	const start = h("section", { class: "panel" }, h("h2", { text: T("开一局") }));
+	const meChip = deckChip(me, T("我用"), function () { App.pickDeck({ title: T("选择我的卡组"), current: me }).then(function (id) { if (id != null) { core.setPrefs({ lastPlayerDeck: id }); render(); } }); }, true);
 	const aiChip = ai === 0
-		? h("button", { type: "button", class: "deck-chip", onclick: pickAi }, h("span", { class: "deck-chip-label", text: "对手" }), h("span", { class: "deck-chip-name", text: "随机一副" }), h("span", { class: "deck-chip-sub", text: "每局从全部卡组里随机" }), icon("swap"))
-		: deckChip(ai, "对手", pickAi);
-	function pickAi() { App.pickDeck({ title: "选择对手的卡组", current: ai, random: true }).then(function (id) { if (id != null) { core.setPrefs({ lastAiDeck: id }); render(); } }); }
+		? h("button", { type: "button", class: "deck-chip", onclick: pickAi }, h("span", { class: "deck-chip-label", text: T("对手") }), h("span", { class: "deck-chip-name", text: T("随机一副") }), h("span", { class: "deck-chip-sub", text: T("每局从全部卡组里随机") }), icon("swap"))
+		: deckChip(ai, T("对手"), pickAi);
+	function pickAi() { App.pickDeck({ title: T("选择对手的卡组"), current: ai, random: true }).then(function (id) { if (id != null) { core.setPrefs({ lastAiDeck: id }); render(); } }); }
 	start.appendChild(h("div", { class: "chips" }, meChip, aiChip));
-	const firstSel = h("div", { class: "seg", role: "radiogroup", "aria-label": "先后攻" });
+	const firstSel = h("div", { class: "seg", role: "radiogroup", "aria-label": T("先后攻") });
 	const firstNow = prefs.first || "coin";
-	for (const opt of [["coin", "投硬币"], ["me", "我先攻"], ["ai", "对手先攻"]]) {
+	for (const opt of [["coin", T("投硬币")], ["me", T("我先攻")], ["ai", T("对手先攻")]]) {
 		firstSel.appendChild(h("button", { type: "button", class: "seg-item" + (opt[0] === firstNow ? " on" : ""), role: "radio", "aria-checked": opt[0] === firstNow ? "true" : "false", onclick: function () { core.setPrefs({ first: opt[0] }); render(); } }, opt[1]));
 	}
-	start.appendChild(h("div", { class: "field" }, h("span", { class: "field-label", text: "先后攻" }), firstSel));
+	start.appendChild(h("div", { class: "field" }, h("span", { class: "field-label", text: T("先后攻") }), firstSel));
 	const levelNow = core.levelOf(prefs.level);
-	const levelSel = h("div", { class: "seg seg-lv", role: "radiogroup", "aria-label": "电脑水平" });
+	const levelSel = h("div", { class: "seg seg-lv", role: "radiogroup", "aria-label": T("电脑水平") });
 	for (const L of LEVELS) {
-		levelSel.appendChild(h("button", { type: "button", class: "seg-item lv" + L.n + (L.n === levelNow ? " on" : ""), role: "radio", "aria-checked": L.n === levelNow ? "true" : "false", "aria-label": L.name + "（" + L.word + "）", onclick: function () { core.setPrefs({ level: L.n }); render(); } }, App.levelDot(L.n), L.name));
+		levelSel.appendChild(h("button", { type: "button", class: "seg-item lv" + L.n + (L.n === levelNow ? " on" : ""), role: "radio", "aria-checked": L.n === levelNow ? "true" : "false", "aria-label": T("{0}（{1}）", L.name, L.word), onclick: function () { core.setPrefs({ level: L.n }); render(); } }, App.levelDot(L.n), L.name));
 	}
-	start.appendChild(h("div", { class: "field" }, h("span", { class: "field-label", text: "电脑水平" }), levelSel));
-	start.appendChild(h("p", { class: "muted small lv-note" }, h("b", { class: "lv-word lv" + levelNow, text: App.levelInfo(levelNow).word }), App.levelInfo(levelNow).note + (ai !== 0 ? " 对手这副用" + App.pilotLabel(ai) + "。" : "")));
+	start.appendChild(h("div", { class: "field" }, h("span", { class: "field-label", text: T("电脑水平") }), levelSel));
+	start.appendChild(h("p", { class: "muted small lv-note" }, h("b", { class: "lv-word lv" + levelNow, text: App.levelInfo(levelNow).word }), App.levelInfo(levelNow).note + (ai !== 0 ? T(" 对手这副用{0}。", App.pilotLabel(ai)) : "")));
 	// the background the table will wear in this match (the deck's own, or the one for every match)
 	if (App.mat) {
 		const m = core.matOf(me);
-		start.appendChild(h("div", { class: "field" }, h("span", { class: "field-label", text: "牌桌背景" }),
-			h("button", { type: "button", class: "mat-chip", "aria-label": "牌桌背景：" + App.mat.nameOf(m.id), onclick: function () { App.matPicker({ deck: me, onClose: function (why) { if (why !== "all") render(); } }); } },
-				App.mat.thumb(m.id, 28, 28), h("span", { class: "mat-chip-name", text: App.mat.nameOf(m.id) }), m.own ? h("small", { text: "这副卡组单独配的" }) : null, icon("swap"))));
+		start.appendChild(h("div", { class: "field" }, h("span", { class: "field-label", text: T("牌桌背景") }),
+			h("button", { type: "button", class: "mat-chip", "aria-label": T("牌桌背景：{0}", App.mat.nameOf(m.id)), onclick: function () { App.matPicker({ deck: me, onClose: function (why) { if (why !== "all") render(); } }); } },
+				App.mat.thumb(m.id, 28, 28), h("span", { class: "mat-chip-name", text: App.mat.nameOf(m.id) }), m.own ? h("small", { text: T("这副卡组单独配的") }) : null, icon("swap"))));
 	}
 	const wonHere = core.progress(me).wins[levelNow - 1] > 0;
-	start.appendChild(h("p", { class: "muted small" }, "用「" + deckName(me) + "」赢下这一档，这副卡组就点亮", App.levelChip(levelNow), wonHere ? "（已经点亮）" : ""));
+	start.appendChild(h("p", { class: "muted small" }, T.nodes("用「{0}」赢下这一档，这副卡组就点亮{1}{2}", deckName(me), App.levelChip(levelNow), wonHere ? T("（已经点亮）") : "")));
 	start.appendChild(h("button", { type: "button", class: "btn btn-primary btn-big", onclick: function () {
 		const go = function () { App.startMatch({ playerDeck: me, aiDeck: ai, first: firstNow, level: levelNow }); };
-		if (saved) App.confirm("开新的一局会放弃还没打完的那一局。", "开新局", true).then(function (ok) { if (ok) go(); }); else go();
-	} }, icon("play"), "开始对战"));
+		if (saved) App.confirm(T("开新的一局会放弃还没打完的那一局。"), T("开新局"), true).then(function (ok) { if (ok) go(); }); else go();
+	} }, icon("play"), T("开始对战")));
 	body.appendChild(start);
 	if (lesson && !newHere && !lesson.going) body.appendChild(App.tutorCard("home", render));
 
 	const recs = core.records().slice(0, 5);
-	const recPanel = h("section", { class: "panel" }, h("div", { class: "panel-row" }, h("h2", { text: "最近的对局" }), recs.length ? h("a", { class: "link", href: "#/records", text: "全部战绩" }) : null));
-	if (!recs.length) recPanel.appendChild(h("p", { class: "muted", text: "还没有打过。预组卡组都已经放在「卡组」里，可以直接用。" }));
+	const recPanel = h("section", { class: "panel" }, h("div", { class: "panel-row" }, h("h2", { text: T("最近的对局") }), recs.length ? h("a", { class: "link", href: "#/records", text: T("全部战绩") }) : null));
+	if (!recs.length) recPanel.appendChild(h("p", { class: "muted", text: T("还没有打过。预组卡组都已经放在「卡组」里，可以直接用。") }));
 	else recPanel.appendChild(recordList(recs));
 	body.appendChild(recPanel);
-	body.appendChild(h("p", { class: "fine", text: "非官方的个人练习工具，和宝可梦公司、任天堂、Creatures、GAME FREAK 没有关系。卡图在运行时从公开数据集载入，不随工具分发。" }));
+	body.appendChild(h("p", { class: "fine", text: T("非官方的个人练习工具，和宝可梦公司、任天堂、Creatures、GAME FREAK 没有关系。卡图在运行时从公开数据集载入，不随工具分发。") }));
 	return main;
 };
 function recordList(recs) {
 	const ul = h("ul", { class: "rec-list" });
 	for (const r of recs) {
 		ul.appendChild(h("li", { class: "rec " + (r.win ? "win" : "lose") },
-			h("span", { class: "rec-res", text: r.win ? "胜" : "负" }),
-			h("span", { class: "rec-main" }, h("b", { text: r.meName }), h("i", { text: " 对 " }), h("span", { text: r.aiName })),
-			h("span", { class: "rec-sub" }, App.levelChip(core.recordLevel(r)), fmtDate(r.t) + " · " + r.turns + " 回合" + (r.reason ? " · " + r.reason : ""))));
+			h("span", { class: "rec-res", text: r.win ? T("胜") : T("负") }),
+			h("span", { class: "rec-main" }, h("b", { text: r.meName }), h("i", { text: T(" 对 ") }), h("span", { text: r.aiName })),
+			h("span", { class: "rec-sub" }, App.levelChip(core.recordLevel(r)), T("{0} · {1} 回合{2}", fmtDate(r.t), r.turns, recordReason(r) ? " · " + recordReason(r) : ""))));
 	}
 	return ul;
 }
@@ -540,39 +662,47 @@ function recordList(recs) {
 // ------------------------------------------------------------------ records
 App.views.records = function () {
 	const recs = core.records();
-	const main = page("战绩", { sub: recs.length ? "共 " + recs.length + " 局" : "" });
+	const main = page(T("战绩"), { sub: recs.length ? T("共 {0} 局", recs.length) : "" });
 	const body = main.body;
-	if (!recs.length) { body.appendChild(h("section", { class: "panel" }, h("p", { class: "muted", text: "打完一局后，结果会记在这里。" }))); return main; }
+	if (!recs.length) { body.appendChild(h("section", { class: "panel" }, h("p", { class: "muted", text: T("打完一局后，结果会记在这里。") }))); return main; }
 	const wins = recs.filter((r) => r.win).length;
 	body.appendChild(h("section", { class: "panel stats" },
-		h("div", { class: "stat" }, h("b", { text: String(recs.length) }), h("span", { text: "对局" })),
-		h("div", { class: "stat" }, h("b", { text: String(wins) }), h("span", { text: "胜" })),
-		h("div", { class: "stat" }, h("b", { text: String(recs.length - wins) }), h("span", { text: "负" })),
-		h("div", { class: "stat" }, h("b", { text: Math.round(wins / recs.length * 100) + "%" }), h("span", { text: "胜率" }))));
-	const lvTable = h("table", { class: "tbl" }, h("thead", null, h("tr", null, h("th", { text: "对手水平" }), h("th", { class: "num", text: "局" }), h("th", { class: "num", text: "胜" }), h("th", { class: "num", text: "胜率" }))));
+		h("div", { class: "stat" }, h("b", { text: String(recs.length) }), h("span", { text: T("对局") })),
+		h("div", { class: "stat" }, h("b", { text: String(wins) }), h("span", { text: T("胜") })),
+		h("div", { class: "stat" }, h("b", { text: String(recs.length - wins) }), h("span", { text: T("负") })),
+		h("div", { class: "stat" }, h("b", { text: Math.round(wins / recs.length * 100) + "%" }), h("span", { text: T("胜率") }))));
+	const lvTable = h("table", { class: "tbl" }, h("thead", null, h("tr", null, h("th", { text: T("对手水平") }), h("th", { class: "num", text: T("局") }), h("th", { class: "num", text: T("胜") }), h("th", { class: "num", text: T("胜率") }))));
 	const lvBody = h("tbody");
 	for (const L of LEVELS) {
 		const mine = recs.filter((r) => core.recordLevel(r) === L.n), w = mine.filter((r) => r.win).length;
 		lvBody.appendChild(h("tr", null, h("td", null, App.levelChip(L.n, L.name + " · " + L.word)), h("td", { class: "num", text: String(mine.length) }), h("td", { class: "num", text: String(w) }), h("td", { class: "num", text: mine.length ? Math.round(w / mine.length * 100) + "%" : "—" })));
 	}
 	lvTable.appendChild(lvBody);
-	body.appendChild(h("section", { class: "panel" }, h("h2", { text: "按对手水平" }), h("div", { class: "tbl-wrap" }, lvTable)));
+	body.appendChild(h("section", { class: "panel" }, h("h2", { text: T("按对手水平") }), h("div", { class: "tbl-wrap" }, lvTable)));
 	const by = new Map();
 	for (const r of recs) { const k = r.meName; const e = by.get(k) || { n: 0, w: 0, id: Number(r.me) }; e.n++; if (r.win) e.w++; by.set(k, e); }
-	const table = h("table", { class: "tbl" }, h("thead", null, h("tr", null, h("th", { text: "我用的卡组" }), h("th", { text: "点亮" }), h("th", { class: "num", text: "局" }), h("th", { class: "num", text: "胜" }), h("th", { class: "num", text: "胜率" }))));
+	const table = h("table", { class: "tbl" }, h("thead", null, h("tr", null, h("th", { text: T("我用的卡组") }), h("th", { text: T("点亮") }), h("th", { class: "num", text: T("局") }), h("th", { class: "num", text: T("胜") }), h("th", { class: "num", text: T("胜率") }))));
 	const tb = h("tbody");
 	for (const [k, e] of Array.from(by.entries()).sort((a, b) => b[1].n - a[1].n)) tb.appendChild(h("tr", null, h("td", { text: k }), h("td", null, App.deckMarks(e.id)), h("td", { class: "num", text: String(e.n) }), h("td", { class: "num", text: String(e.w) }), h("td", { class: "num", text: Math.round(e.w / e.n * 100) + "%" })));
 	table.appendChild(tb);
-	body.appendChild(h("section", { class: "panel" }, h("h2", { text: "按卡组" }), h("div", { class: "tbl-wrap" }, table), h("p", { class: "muted small", text: "四个圆点是这副卡组赢过的档次：白、绿、紫、金。清空战绩不会熄灭已经点亮的颜色。" })));
-	body.appendChild(h("section", { class: "panel" }, h("div", { class: "panel-row" }, h("h2", { text: "全部对局" }),
-		h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: function () { App.confirm("清空全部战绩？这一步不能撤销。", "清空", true).then(function (ok) { if (ok) { core.store.set("records", []); render(); } }); } }, "清空")), recordList(recs)));
+	body.appendChild(h("section", { class: "panel" }, h("h2", { text: T("按卡组") }), h("div", { class: "tbl-wrap" }, table), h("p", { class: "muted small", text: T("四个圆点是这副卡组赢过的档次：白、绿、紫、金。清空战绩不会熄灭已经点亮的颜色。") })));
+	body.appendChild(h("section", { class: "panel" }, h("div", { class: "panel-row" }, h("h2", { text: T("全部对局") }),
+		h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: function () { App.confirm(T("清空全部战绩？这一步不能撤销。"), T("清空"), true).then(function (ok) { if (ok) { core.store.set("records", []); render(); } }); } }, T("清空"))), recordList(recs)));
 	return main;
 };
+
+// Why a match of the records ended, in the language in use: from what the engine gave as the reason (kept with the
+// record since 1.10.0); an older record only has the sentence as it was shown then.
+function recordReason(r) {
+	if (typeof r.raw === "string" && r.raw && App.zhResult) return App.zhResult(!!r.win, r.raw);
+	return r.reason ? core.zhText(String(r.reason)) : "";
+}
+App.recordReason = recordReason;
 
 // ------------------------------------------------------------------ settings
 App.views.settings = function () {
 	const prefs = core.prefs();
-	const main = page("设置");
+	const main = page(T("设置"));
 	const body = main.body;
 	function toggle(label, sub, key, onChange) {
 		const input = h("input", { type: "checkbox", class: "switch", checked: prefs[key] ? true : null });
@@ -584,6 +714,10 @@ App.views.settings = function () {
 		for (const o of options) box.appendChild(h("button", { type: "button", class: "seg-item" + (prefs[key] === o[0] ? " on" : ""), onclick: function () { const p = {}; p[key] = o[0]; core.setPrefs(p); render(); } }, o[1]));
 		return h("div", { class: "row row-stack" }, h("span", { class: "row-text" }, h("b", { text: label }), sub ? h("small", { text: sub }) : null), box);
 	}
+	body.appendChild(h("section", { class: "panel panel-lang", "data-row": "lang" },
+		h("div", { class: "lang-head" }, icon("globe"), langHead("h2")),
+		langButtons(),
+		h("p", { class: "muted small", text: T("界面、卡名、卡面文字和卡图都跟着换。没有这种语言版本的卡会照旧显示中文。") })));
 	if (App.tutorCard) body.appendChild(App.tutorCard("settings", render));
 	if (App.look) {
 		const lookRow = h("div", { class: "look-row" });
@@ -591,12 +725,12 @@ App.views.settings = function () {
 			clear(lookRow);
 			const c = core.theme();
 			lookRow.appendChild(App.look.thumb(c.mode, c, 45, 54));
-			lookRow.appendChild(h("span", { class: "row-text" }, h("b", { text: App.look.nameOf(c) }), h("small", { text: "整个工具的底色和文字颜色，对战画面也跟着变。" })));
-			lookRow.appendChild(h("button", { type: "button", class: "btn btn-plain btn-sm", "data-act": "look", onclick: function () { App.lookPicker({ onClose: fillLook }); } }, icon("drop"), "选择"));
+			lookRow.appendChild(h("span", { class: "row-text" }, h("b", { text: App.look.nameOf(c) }), h("small", { text: T("整个工具的底色和文字颜色，对战画面也跟着变。") })));
+			lookRow.appendChild(h("button", { type: "button", class: "btn btn-plain btn-sm", "data-act": "look", onclick: function () { App.lookPicker({ onClose: fillLook }); } }, icon("drop"), T("选择")));
 		};
 		fillLook();
-		body.appendChild(h("section", { class: "panel" }, h("h2", { text: "配色" }), lookRow,
-			h("p", { class: "muted small", text: "现成的有浅色、米色、浅灰、深色（原来的样子）、纯黑，也可以跟随手机的浅色 / 深色模式；还可以自己挑一个背景色和一个强调色，文字、面板、边框会自动配成看得清的。" })));
+		body.appendChild(h("section", { class: "panel" }, h("h2", { text: T("配色") }), lookRow,
+			h("p", { class: "muted small", text: T("现成的有浅色、米色、浅灰、深色（原来的样子）、纯黑，也可以跟随手机的浅色 / 深色模式；还可以自己挑一个背景色和一个强调色，文字、面板、边框会自动配成看得清的。") })));
 	}
 	if (App.mat) {
 		const matRow = h("div", { class: "mat-row" });
@@ -604,76 +738,96 @@ App.views.settings = function () {
 			clear(matRow);
 			const id = core.matOf(null).id, size = App.mat.thumbSize(54);
 			matRow.appendChild(App.mat.thumb(id, size[0], size[1]));
-			matRow.appendChild(h("span", { class: "row-text" }, h("b", { text: App.mat.nameOf(id) }), h("small", { text: "每一局都用它，除非那副卡组单独配了一张。" })));
-			matRow.appendChild(h("button", { type: "button", class: "btn btn-plain btn-sm", onclick: function () { App.matPicker({ onClose: fillMat }); } }, icon("image"), "选择"));
+			matRow.appendChild(h("span", { class: "row-text" }, h("b", { text: App.mat.nameOf(id) }), h("small", { text: T("每一局都用它，除非那副卡组单独配了一张。") })));
+			matRow.appendChild(h("button", { type: "button", class: "btn btn-plain btn-sm", onclick: function () { App.matPicker({ onClose: fillMat }); } }, icon("image"), T("选择")));
 		};
 		fillMat();
-		body.appendChild(h("section", { class: "panel" }, h("h2", { text: "牌桌背景" }), matRow,
-			h("p", { class: "muted small", text: "对战时铺在整个牌桌下面。自带的有按属性配色的和纯色的；也可以上传自己的图片（最多 " + core.MAT_MAX + " 张，只存在这台设备上），能拖动、缩放、旋转，调暗和模糊。每副卡组还可以在卡组页里单独配一张。" })));
+		body.appendChild(h("section", { class: "panel" }, h("h2", { text: T("牌桌背景") }), matRow,
+			h("p", { class: "muted small", text: T("对战时铺在整个牌桌下面。自带的有按属性配色的和纯色的；也可以上传自己的图片（最多 {0} 张，只存在这台设备上），能拖动、缩放、旋转，调暗和模糊。每副卡组还可以在卡组页里单独配一张。", core.MAT_MAX) })));
 	}
 	if (App.inspect) {
 		const backRow = h("div", { class: "mat-row back-row" });
 		const fillBack = function () {
 			clear(backRow);
 			backRow.appendChild(App.inspect.thumb(App.inspect.ownBack(), 40));
-			backRow.appendChild(h("span", { class: "row-text" }, h("b", { text: "卡背：" + App.inspect.nameOf() }), h("small", { text: "把卡牌翻过来时看到的那一面。" })));
-			backRow.appendChild(h("button", { type: "button", class: "btn btn-plain btn-sm", "data-act": "back", onclick: function () { App.inspect.backPicker({ onClose: fillBack }); } }, icon("image"), "选择"));
+			backRow.appendChild(h("span", { class: "row-text" }, h("b", { text: T("卡背：{0}", App.inspect.nameOf()) }), h("small", { text: T("把卡牌翻过来时看到的那一面。") })));
+			backRow.appendChild(h("button", { type: "button", class: "btn btn-plain btn-sm", "data-act": "back", onclick: function () { App.inspect.backPicker({ onClose: fillBack }); } }, icon("image"), T("选择")));
 		};
 		fillBack();
-		body.appendChild(h("section", { class: "panel" }, h("h2", { text: "立体检视" }), backRow,
-			h("p", { class: "muted small", text: "看一张卡的详情时点那张大图，这张卡会单独放大：按住拖动可以转动它、翻到背面，表面的光跟着动，高罕卡带闪光；手机上还能打开「跟随手机」，晃手机卡牌也跟着动。卡背默认是这个工具自己画的，也可以换成自己上传的一张图片（只存在这台设备上）。" })));
+		// a larger picture of the card that is looked at, asked for at another site: off unless the player switches it on
+		const hdHost = (/^https?:\/\/([^\/:]+)/.exec(prefs.hdUrl) || ["", ""])[1];
+		const hdInput = h("input", { type: "url", class: "input", value: prefs.hdUrl, inputmode: "url", autocapitalize: "off", autocorrect: "off", spellcheck: "false", "aria-label": T("高清图地址") });
+		const hdRow = toggle(T("检视时加载高清图"), T("默认关闭。这个工具显示的卡图只有 300×419 像素，单独放大一张卡时会发虚。打开后，检视一张卡时另外向 {0} 要这张卡的大图：取到了、而且确实更大，就换上；取不到，还是原来的图。", hdHost), "hd", function () { App.inspect.forget(); });
+		hdRow.dataset.row = "hd";
+		body.appendChild(h("section", { class: "panel" }, h("h2", { text: T("立体检视") }), backRow,
+			h("p", { class: "muted small", text: T("看一张卡的详情时点那张大图，这张卡会单独放大：按住拖动可以转动它、翻到背面，表面的光跟着动，高罕卡带闪光；手机上还能打开「跟随手机」，晃手机卡牌也跟着动。卡背默认是这个工具自己画的，也可以换成自己上传的一张图片（只存在这台设备上）。") }),
+			hdRow,
+			h("div", { class: "row row-stack", "data-row": "hd-url" }, h("span", { class: "row-text" }, h("b", { text: T("高清图地址") }), h("small", { text: T("一般不用改。{set} 的位置填卡牌所属系列的代码，{no} 的位置填卡牌编号。") })),
+				h("div", { class: "input-row" }, hdInput,
+					h("button", { type: "button", class: "btn btn-plain btn-sm", "data-act": "hd-save", onclick: function () {
+						const v = hdInput.value.trim();
+						if (!core.hdUrlOk(v)) { App.toast(T("地址要以 https:// 开头，并且带着 {set} 和 {no}"), 3200, "bad"); return; }
+						core.setPrefs({ hdUrl: v }); App.inspect.forget(); App.toast(T("已保存")); render();
+					} }, T("保存")),
+					h("button", { type: "button", class: "btn btn-ghost btn-sm", "data-act": "hd-reset", onclick: function () { core.setPrefs({ hdUrl: core.HD_URL }); App.inspect.forget(); render(); } }, T("恢复默认")))),
+			h("p", { class: "muted small", text: T("大图不是这个工具带的，也不存进这台设备：每次都是你的浏览器直接向对方的网站要，对方能看到你的 IP 和这个网页所在的网站。只在你检视某张卡的时候要那一张，不成批下载；关掉「显示卡图」时也不要。大图比平时的卡图大得多，用流量时留意。同一个编号的平行闪卡（★、★★ 那些）用的是同一张不带闪纹的大图；预组里的版本在对方那里没有图时，会改用同一张图的另一个版本。") })));
 	}
-	const imgPanel = h("section", { class: "panel" }, h("h2", { text: "卡图" }),
-		toggle("显示卡图", "运行时从公开的简体中文卡牌数据集载入（每张约 0.3 MB）。关掉就只显示文字卡面，省流量。", "images", function () { App.dropImages(); }));
-	const urlInput = h("input", { type: "url", class: "input", value: prefs.imgBase, inputmode: "url", autocapitalize: "off", autocorrect: "off", spellcheck: "false", "aria-label": "卡图地址前缀" });
-	imgPanel.appendChild(h("div", { class: "row row-stack" }, h("span", { class: "row-text" }, h("b", { text: "卡图地址前缀" }), h("small", { text: "一般不用改。如果你有同样目录结构的镜像，可以换成它。" })),
+	const imgPanel = h("section", { class: "panel" }, h("h2", { text: T("卡图") }),
+		toggle(T("显示卡图"), T("运行时从公开的简体中文卡牌数据集载入（每张约 0.3 MB）。关掉就只显示文字卡面，省流量。"), "images", function () { App.dropImages(); }));
+	if (core.cardLang !== "zh") {
+		const zhRow = toggle(T("卡图用简体中文版"), T("卡名和卡面文字还是现在的语言，只有图片换成简体中文版的。这种语言的卡图载入不了、或者太慢时可以打开。"), "zhPics", function () { App.dropImages(); });
+		zhRow.dataset.row = "zh-pics";
+		imgPanel.appendChild(zhRow);
+	}
+	const urlInput = h("input", { type: "url", class: "input", value: prefs.imgBase, inputmode: "url", autocapitalize: "off", autocorrect: "off", spellcheck: "false", "aria-label": T("卡图地址前缀") });
+	imgPanel.appendChild(h("div", { class: "row row-stack" }, h("span", { class: "row-text" }, h("b", { text: T("卡图地址前缀") }), h("small", { text: T("一般不用改。如果你有同样目录结构的镜像，可以换成它。") })),
 		h("div", { class: "input-row" }, urlInput,
 			h("button", { type: "button", class: "btn btn-plain btn-sm", onclick: function () {
 				let v = urlInput.value.trim();
-				if (!/^https:\/\/[A-Za-z0-9.\-]+\/[^\s"'<>]*$/.test(v)) { App.toast("地址要以 https:// 开头", 2600, "bad"); return; }
+				if (!/^https:\/\/[A-Za-z0-9.\-]+\/[^\s"'<>]*$/.test(v)) { App.toast(T("地址要以 https:// 开头"), 2600, "bad"); return; }
 				if (!v.endsWith("/")) v += "/";
-				core.setPrefs({ imgBase: v }); App.dropImages(); App.toast("已保存"); render();
-			} }, "保存"),
-			h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: function () { core.setPrefs({ imgBase: core.DEFAULT_IMG_BASE }); App.dropImages(); render(); } }, "恢复默认"))));
-	imgPanel.appendChild(h("div", { class: "row" }, h("span", { class: "row-text" }, h("b", { text: "已存到本机的卡图" }), h("small", { id: "img-cache-info", text: "看过的卡图会存下来，离线也能显示。" })),
+				core.setPrefs({ imgBase: v }); App.dropImages(); App.toast(T("已保存")); render();
+			} }, T("保存")),
+			h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: function () { core.setPrefs({ imgBase: core.DEFAULT_IMG_BASE }); App.dropImages(); render(); } }, T("恢复默认")))));
+	imgPanel.appendChild(h("div", { class: "row" }, h("span", { class: "row-text" }, h("b", { text: T("已存到本机的卡图") }), h("small", { id: "img-cache-info", text: T("看过的卡图会存下来，离线也能显示。") })),
 		h("button", { type: "button", class: "btn btn-plain btn-sm", onclick: function () {
-			if (!window.caches) { App.toast("这个浏览器不支持"); return; }
-			caches.delete("ptcgtable-img").then(function () { App.dropImages(); App.toast("已清空"); });
-		} }, "清空")));
+			if (!window.caches) { App.toast(T("这个浏览器不支持")); return; }
+			caches.delete("ptcgtable-img").then(function () { App.dropImages(); App.toast(T("已清空")); });
+		} }, T("清空"))));
 	body.appendChild(imgPanel);
 	if (window.caches) {
 		caches.open("ptcgtable-img").then(function (c) { return c.keys(); }).then(function (keys) {
 			const el = document.getElementById("img-cache-info");
-			if (el) el.textContent = keys.length ? "现在存了 " + keys.length + " 张（约 " + Math.round(keys.length * 0.34) + " MB），离线也能显示；最多保留 300 张。" : "看过的卡图会存下来，离线也能显示；最多保留 300 张。";
+			if (el) el.textContent = keys.length ? T("现在存了 {0} 张（约 {1} MB），离线也能显示；最多保留 300 张。", keys.length, Math.round(keys.length * 0.34)) : T("看过的卡图会存下来，离线也能显示；最多保留 300 张。");
 		}).catch(function () { /* not available */ });
 	}
 
 	const animInput = h("input", { type: "checkbox", class: "switch", checked: App.animOn() ? true : null });
 	animInput.addEventListener("change", function () { core.setPrefs({ anim: animInput.checked }); });
-	body.appendChild(h("section", { class: "panel" }, h("h2", { text: "对战" }),
-		h("label", { class: "row" }, h("span", { class: "row-text" }, h("b", { text: "动画" }), h("small", { text: "对手出的牌先在中间放大亮一下，再飞到它去的位置；攻击、伤害、昏厥、抽牌、拿奖赏卡都有动作。对手回合里点一下牌桌，可以跳过正在播的这一段。" })), animInput),
-		seg("对手出牌和动画的速度", "aiSpeed", [[0, "慢"], [1, "正常"], [2, "快"]]),
-		toggle("结束回合前先确认", "还能用招式却点了「结束回合」时，会多问一句。", "confirmEnd"),
-		toggle("轮到我时震动提示", "仅部分安卓浏览器支持。", "vibrate")));
+	body.appendChild(h("section", { class: "panel" }, h("h2", { text: T("对战") }),
+		h("label", { class: "row" }, h("span", { class: "row-text" }, h("b", { text: T("动画") }), h("small", { text: T("对手出的牌先在中间放大亮一下，再飞到它去的位置；攻击、伤害、昏厥、抽牌、拿奖赏卡都有动作。对手回合里点一下牌桌，可以跳过正在播的这一段。") })), animInput),
+		seg(T("对手出牌和动画的速度"), "aiSpeed", [[0, T("慢")], [1, T("正常")], [2, T("快")]]),
+		toggle(T("结束回合前先确认"), T("还能用招式却点了「结束回合」时，会多问一句。"), "confirmEnd"),
+		toggle(T("轮到我时震动提示"), T("仅部分安卓浏览器支持。"), "vibrate")));
 
-	const dataPanel = h("section", { class: "panel" }, h("h2", { text: "数据与备份" }),
-		h("p", { class: "muted small", text: "我的卡组、每张卡挑的版本、战绩、点亮的颜色、牌桌背景和卡背都只存在这台设备的浏览器里" + (core.store.persistent ? "。" : "（当前浏览器不允许保存，关掉页面就会丢）。") + "换手机或清浏览器数据之前，先导出一份备份。" }));
+	const dataPanel = h("section", { class: "panel" }, h("h2", { text: T("数据与备份") }),
+		h("p", { class: "muted small", text: T("我的卡组、每张卡挑的版本、战绩、点亮的颜色、牌桌背景和卡背都只存在这台设备的浏览器里{0}换手机或清浏览器数据之前，先导出一份备份。", core.store.persistent ? T("。") : T("（当前浏览器不允许保存，关掉页面就会丢）。")) }));
 	dataPanel.appendChild(h("div", { class: "btn-row" },
-		h("button", { type: "button", class: "btn btn-plain", onclick: exportBackup }, "导出备份"),
-		h("button", { type: "button", class: "btn btn-plain", onclick: importBackup }, "导入备份"),
+		h("button", { type: "button", class: "btn btn-plain", onclick: exportBackup }, T("导出备份")),
+		h("button", { type: "button", class: "btn btn-plain", onclick: importBackup }, T("导入备份")),
 		h("button", { type: "button", class: "btn btn-ghost", onclick: function () {
-			App.confirm("熄灭所有卡组已经点亮的颜色？战绩不受影响。这一步不能撤销。", "全部熄灭", true).then(function (ok) { if (ok) { core.clearProgress(); App.toast("已熄灭"); render(); } });
-		} }, "熄灭全部颜色"),
+			App.confirm(T("熄灭所有卡组已经点亮的颜色？战绩不受影响。这一步不能撤销。"), T("全部熄灭"), true).then(function (ok) { if (ok) { core.clearProgress(); App.toast(T("已熄灭")); render(); } });
+		} }, T("熄灭全部颜色")),
 		h("button", { type: "button", class: "btn btn-ghost", onclick: function () {
-			App.confirm("删除这台设备上的全部数据：我的卡组、挑好的卡面、战绩、点亮的颜色、牌桌背景（连同上传的图片）、上传的卡背图片和设置（配色也回到原来的深色）。预组和环境卡组不受影响。", "全部删除", true).then(function (ok) { if (ok) { core.clearAll(); if (App.mat) App.mat.wipe(); if (App.inspect) App.inspect.reset(); if (App.tutor) App.tutor.reset(); if (App.look) App.look.apply(); App.dropSavedMatch(); App.toast("已删除"); render(); } });
-		} }, "清除全部数据")));
+			App.confirm(T("删除这台设备上的全部数据：我的卡组、挑好的卡面、战绩、点亮的颜色、牌桌背景（连同上传的图片）、上传的卡背图片和设置（配色也回到原来的深色；语言不变）。预组和环境卡组不受影响。"), T("全部删除"), true).then(function (ok) { if (ok) { core.clearAll(); if (App.mat) App.mat.wipe(); if (App.inspect) App.inspect.reset(); if (App.tutor) App.tutor.reset(); if (App.look) App.look.apply(); App.dropSavedMatch(); App.toast(T("已删除")); render(); } });
+		} }, T("清除全部数据"))));
 	body.appendChild(dataPanel);
 
-	body.appendChild(h("section", { class: "panel about" }, h("h2", { text: "关于" }),
-		h("p", { text: "牌桌 " + App.version + " · 个人自用的对战练习工具。" }),
-		h("p", { class: "muted small", text: "规则引擎、卡牌效果和电脑对手移植自开源项目 PtcgDeckAgent（Apache-2.0），界面为本工具另行制作。卡牌文字数据来自该项目；各版本卡图与编号信息来自公开的简体中文卡牌数据集，仅在运行时载入，不随工具分发，仅供个人学习使用。" }),
-		h("p", { class: "muted small", text: "本工具为非官方的爱好者作品，与宝可梦公司、任天堂、Creatures、GAME FREAK 无关，卡牌名称与图像的权利归各自权利人所有。" }),
-		h("p", { class: "muted small", text: "收录：" + Object.keys(core.data.cards).length + " 张卡" + (core.data.meta.auto ? "（开源项目实现的 " + core.data.meta.auto.base_cards + " 张，按官方卡表补录的宝可梦 " + core.data.meta.auto.count + " 张）" : "") + "，" + core.listDecks().length + " 副卡组，" + core.data.meta.stats.prints + " 个卡面版本。" })));
+	body.appendChild(h("section", { class: "panel about" }, h("h2", { text: T("关于") }),
+		h("p", { text: T("牌桌 {0} · 个人自用的对战练习工具。", App.version) }),
+		h("p", { class: "muted small", text: T("规则引擎、卡牌效果和电脑对手移植自开源项目 PtcgDeckAgent（Apache-2.0），界面为本工具另行制作。卡牌文字数据来自该项目；各版本卡图与编号信息来自公开的简体中文卡牌数据集，仅在运行时载入，不随工具分发，仅供个人学习使用。") }),
+		h("p", { class: "muted small", text: T("本工具为非官方的爱好者作品，与宝可梦公司、任天堂、Creatures、GAME FREAK 无关，卡牌名称与图像的权利归各自权利人所有。") }),
+		h("p", { class: "muted small", text: T("收录：{0} 张卡{1}，{2} 副卡组，{3} 个卡面版本。", Object.keys(core.data.cards).length, core.data.meta.auto ? T("（开源项目实现的 {0} 张，按官方卡表补录的宝可梦 {1} 张）", core.data.meta.auto.base_cards, core.data.meta.auto.count) : "", core.listDecks().length, core.data.meta.stats.prints) })));
 	return main;
 };
 function exportBackup() {
@@ -691,9 +845,9 @@ function exportBackup() {
 	area.value = text;
 	const buttons = function () {
 		return [
-			{ label: "复制文字", kind: "plain", onClick: function () { area.select(); let ok = false; try { ok = document.execCommand("copy"); } catch (e) { ok = false; } if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { App.toast("已复制"); }, function () { if (ok) App.toast("已复制"); }); else App.toast(ok ? "已复制" : "请手动长按全选复制"); } },
-			{ label: ready ? "保存为文件" : "正在准备文件…", kind: "primary", grow: true, disabled: !ready, onClick: function () {
-				if (file && navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file], title: "牌桌备份" }).catch(function () { /* cancelled */ }); return; }
+			{ label: T("复制文字"), kind: "plain", onClick: function () { area.select(); let ok = false; try { ok = document.execCommand("copy"); } catch (e) { ok = false; } if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { App.toast(T("已复制")); }, function () { if (ok) App.toast(T("已复制")); }); else App.toast(ok ? T("已复制") : T("请手动长按全选复制")); } },
+			{ label: ready ? T("保存为文件") : T("正在准备文件…"), kind: "primary", grow: true, disabled: !ready, onClick: function () {
+				if (file && navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file], title: T("牌桌备份") }).catch(function () { /* cancelled */ }); return; }
 				const url = URL.createObjectURL(new Blob([fileText], { type: "application/json" }));
 				const a = h("a", { href: url, download: name });
 				document.body.appendChild(a); a.click(); a.remove();
@@ -701,9 +855,9 @@ function exportBackup() {
 			} },
 		];
 	};
-	const s = App.sheet({ title: "导出备份", body: [h("p", { class: "muted", text: "把这份备份存到「文件」或发给自己。导入时选这个文件，或把下面的文字整段粘贴回来。" }),
-		pics ? h("p", { class: "muted small backup-pics", text: "你上传的 " + pics + " 张背景图" + (ownBack ? "和卡背图片" : "") + "只放在文件里；下面的文字里没有图片，用文字恢复时那几张图要重新上传。" })
-			: (ownBack ? h("p", { class: "muted small backup-pics", text: "你上传的卡背图片只放在文件里；下面的文字里没有图片，用文字恢复时那张图要重新上传。" }) : null), area], buttons: buttons() });
+	const s = App.sheet({ title: T("导出备份"), body: [h("p", { class: "muted", text: T("把这份备份存到「文件」或发给自己。导入时选这个文件，或把下面的文字整段粘贴回来。") }),
+		pics ? h("p", { class: "muted small backup-pics", text: T("你上传的 {0} 张背景图{1}只放在文件里；下面的文字里没有图片，用文字恢复时那几张图要重新上传。", pics, ownBack ? T("和卡背图片") : "") })
+			: (ownBack ? h("p", { class: "muted small backup-pics", text: T("你上传的卡背图片只放在文件里；下面的文字里没有图片，用文字恢复时那张图要重新上传。") }) : null), area], buttons: buttons() });
 	if (ready) makeFile();
 	else Promise.all([pics ? App.mat.backupImages().catch(function () { return null; }) : null, ownBack ? App.inspect.backupImage() : ""]).then(function (got) {
 		const more = {};
@@ -715,26 +869,26 @@ function exportBackup() {
 }
 function importBackup() {
 	const fileInput = h("input", { type: "file", accept: "application/json,.json,text/plain", class: "file" });
-	const area = h("textarea", { class: "input area", rows: "5", placeholder: "或者把备份文字粘贴到这里" });
+	const area = h("textarea", { class: "input area", rows: "5", placeholder: T("或者把备份文字粘贴到这里") });
 	const replace = h("input", { type: "checkbox", class: "switch" });
 	const note = h("p", { class: "muted small", hidden: true });
 	let big = null;                                    // a file with pictures in it is not put into the text box: too long to show
 	fileInput.addEventListener("change", function () {
 		const f = fileInput.files && fileInput.files[0];
 		if (!f) return;
-		if (f.size > 24 * 1024 * 1024) { App.toast("文件太大，不像是备份", 2600, "bad"); return; }
+		if (f.size > 24 * 1024 * 1024) { App.toast(T("文件太大，不像是备份"), 2600, "bad"); return; }
 		const rd = new FileReader();
 		rd.onload = function () {
 			const t = String(rd.result || "");
-			if (t.length > 300000) { big = t; area.value = ""; area.hidden = true; note.hidden = false; note.textContent = "已读入文件「" + f.name + "」（" + (t.length / 1048576).toFixed(1) + " MB，带图片）。"; }
+			if (t.length > 300000) { big = t; area.value = ""; area.hidden = true; note.hidden = false; note.textContent = T("已读入文件「{0}」（{1} MB，带图片）。", f.name, (t.length / 1048576).toFixed(1)); }
 			else { big = null; area.hidden = false; note.hidden = true; area.value = t; }
 		};
 		rd.readAsText(f);
 	});
-	App.sheet({ title: "导入备份", body: [fileInput, note, area, h("label", { class: "row" }, h("span", { class: "row-text" }, h("b", { text: "先清掉现有数据再导入" }), h("small", { text: "不勾：和现有的卡组、战绩合并。" })), replace)],
-		buttons: [{ label: "导入", kind: "primary", grow: true, onClick: function (s) {
+	App.sheet({ title: T("导入备份"), body: [fileInput, note, area, h("label", { class: "row" }, h("span", { class: "row-text" }, h("b", { text: T("先清掉现有数据再导入") }), h("small", { text: T("不勾：和现有的卡组、战绩合并。") })), replace)],
+		buttons: [{ label: T("导入"), kind: "primary", grow: true, onClick: function (s) {
 			let obj;
-			try { obj = JSON.parse(big == null ? area.value : big); } catch (e) { App.toast("这不是有效的备份文字", 2600, "bad"); return; }
+			try { obj = JSON.parse(big == null ? area.value : big); } catch (e) { App.toast(T("这不是有效的备份文字"), 2600, "bad"); return; }
 			const mode = replace.checked ? "replace" : "merge";
 			let r;
 			try { r = core.importBackup(obj, mode); } catch (e) { App.toast(String(e.message || e), 3000, "bad"); return; }
@@ -743,7 +897,7 @@ function importBackup() {
 			const tell = function (back) {
 				const here = new Set(core.mats().imgs.map(function (im) { return im.id; }));
 				const n = obj.matImages && typeof obj.matImages === "object" ? Object.keys(obj.matImages).filter(function (id) { return here.has(id); }).length : 0;
-				App.toast("已导入 " + r.decks + " 副卡组、" + r.records + " 条战绩" + (r.notes ? "、" + r.notes + " 份卡组笔记" : "") + (n ? "、" + n + " 张背景图" : "") + (back === true && r.back ? "、卡背图片" : ""), 3000);
+				App.toast(T("已导入 {0} 副卡组、{1} 条战绩{2}{3}{4}", r.decks, r.records, r.notes ? T("、{0} 份卡组笔记", r.notes) : "", n ? T("、{0} 张背景图", n) : "", back === true && r.back ? T("、卡背图片") : ""), 3000);
 				render();
 			};
 			// The player's pictures are put back after the rest (they are opened and saved one by one): the backgrounds
@@ -755,7 +909,7 @@ function importBackup() {
 
 // ------------------------------------------------------------------ start
 App.offerUpdate = function (apply) {
-	const t = App.toast("有新版本，点这里更新", 15000, "act");
+	const t = App.toast(T("有新版本，点这里更新"), 15000, "act");
 	t.dataset.keep = "1";
 	t.addEventListener("click", function () { apply(); });
 };
@@ -765,6 +919,9 @@ App.start = function (o) {
 	try { storage = window.localStorage; } catch (e) { storage = null; }
 	core = App.core = o.PTCG.create({ GD: o.GD, data: o.data, storage: storage });
 	shown = core.zhText;
+	T.map = core.zhText;                                   // names and engine sentences inside translated sentences
+	if (App.initSay) App.initSay(core);                    // what the engine says, in the language in use (say.js)
+	langPic.mode = core.langPicCors && !core.langPicPlain() ? "cors" : "plain";
 	if (App.initTheme) App.initTheme(core);
 	if (App.initDecks) App.initDecks(core);
 	if (App.initGuide) App.initGuide(core, o.data.guides);
@@ -774,6 +931,15 @@ App.start = function (o) {
 	if (App.initBattle) App.initBattle(core);
 	const p = core.prefs();
 	if (p.confirmEnd === undefined) core.setPrefs({ confirmEnd: true });
+	// ?lang=ja in the address chose the language of this start (boot.js): it is kept, and taken out of the address
+	if (window.PTCG_LANG_ASKED && core.LANGS.indexOf(window.PTCG_LANG_ASKED) >= 0) {
+		core.setPrefs({ lang: window.PTCG_LANG_ASKED });
+		try {
+			const u = new URL(location.href);
+			u.searchParams.delete("lang");
+			history.replaceState(null, "", u.pathname + u.search + u.hash);
+		} catch (e) { /* the address stays as it is */ }
+	}
 	render();
 	if (window.__ptcgUpdate) { App.offerUpdate(window.__ptcgUpdate); window.__ptcgUpdate = null; }
 	// ask the browser not to throw this site's data away when the device runs low on space (best effort)

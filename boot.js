@@ -1,7 +1,46 @@
 // 牌桌 · boot — loads the engine and data with visible progress, then hands over to the interface.
 (function () {
 	"use strict";
-	var VERSION = "1.8.0";
+	var VERSION = "1.10.0";
+	// The language: what was chosen on this device (kept with the other preferences), else English. ?lang=zh in the
+	// address chooses one (the interface keeps it and takes it out of the address when it starts).
+	var LANGS = ["en", "zh", "ja"], lang = "en", asked = "";
+	try {
+		var m = /[?&]lang=(en|zh|ja)(?:&|#|$)/.exec(String(location.search || ""));
+		if (m) asked = m[1];
+		var kept = JSON.parse(window.localStorage.getItem("ptcgtable:v1:prefs") || "null");
+		if (kept && LANGS.indexOf(kept.lang) >= 0) lang = kept.lang;
+	} catch (e) { /* English */ }
+	if (asked) lang = asked;
+	window.PTCG_LANG = lang;
+	window.PTCG_LANG_ASKED = asked;
+	// what this file itself says, in the three languages (the rest of the words come with lang-en.js / lang-ja.js)
+	// lang: off
+	var W = {
+		en: { html: "en", title: "PaiZhuo · card practice", about: "A personal practice table for a trading card game (unofficial)", name: "PaiZhuo", ready: "Getting ready…",
+			runtime: "Loading the runtime…", engine: "Loading the rules engine (about 8 MB; the first time takes a while)…", core: "Loading the match core…", ui: "Loading the interface…",
+			cards: "Loading the card data…", start: "Starting the rules engine…", failed: "Could not load", what: "Could not load “{0}”. ", offline: "There seems to be no network right now; ",
+			first: "The first start needs a connection to store the files on this device; after that it works offline.", again: "Try again", script: "The script did not load: ", answered: " answered ",
+			cardData: "the card data", starting: "starting" },
+		zh: { html: "zh-CN", title: "牌桌 · 个人练牌", about: "个人用的集换式卡牌对战练习工具（非官方）", name: "牌桌", ready: "正在准备…",
+			runtime: "载入运行库…", engine: "载入规则引擎（约 8 MB，第一次会久一点）…", core: "载入对战核心…", ui: "载入界面…",
+			cards: "载入卡牌数据…", start: "启动规则引擎…", failed: "载入失败", what: "没能载入「{0}」。", offline: "现在好像没有网络；",
+			first: "第一次打开需要联网把文件存到本机，之后可以离线使用。", again: "重试", script: "脚本没有载入：", answered: " 返回 ",
+			cardData: "卡牌数据", starting: "启动" },
+		ja: { html: "ja", title: "PaiZhuo · カード対戦の練習", about: "トレーディングカードゲームの対戦を一人で練習するためのツール（非公式）", name: "PaiZhuo", ready: "準備しています…",
+			runtime: "ランタイムを読み込んでいます…", engine: "ルールエンジンを読み込んでいます（約 8 MB。初回は少し時間がかかります）…", core: "対戦の中核を読み込んでいます…", ui: "画面を読み込んでいます…",
+			cards: "カードデータを読み込んでいます…", start: "ルールエンジンを起動しています…", failed: "読み込めませんでした", what: "「{0}」を読み込めませんでした。", offline: "いまネットワークにつながっていないようです。",
+			first: "初回はファイルを端末に保存するため通信が必要です。そのあとはオフラインで使えます。", again: "もう一度", script: "スクリプトを読み込めませんでした：", answered: " の応答 ",
+			cardData: "カードデータ", starting: "起動" }
+	}[lang];
+	// lang: on
+	try {
+		document.documentElement.lang = W.html;
+		document.title = W.title;
+		var about = document.querySelector('meta[name="description"]'); if (about) about.setAttribute("content", W.about);
+		var appTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]'); if (appTitle) appTitle.setAttribute("content", W.name);
+		var bootName = document.querySelector(".boot-name"); if (bootName) bootName.textContent = W.name;
+	} catch (e) { /* the page stays as it was written */ }
 	// The look chosen last time goes on before anything is drawn (theme.js keeps this copy and puts the look on again
 	// when the interface starts). A device that never chose one has no copy and stays as the stylesheet is.
 	try {
@@ -22,23 +61,29 @@
 	var text = document.getElementById("boot-text");
 	var bar = document.getElementById("boot-bar");
 	var errBox = document.getElementById("boot-err");
+	text.textContent = W.ready;
 	var steps = [
-		["runtime.js", "载入运行库…"],
-		["engine.js", "载入规则引擎（约 8 MB，第一次会久一点）…"],
-		["pilot.js", "载入对战核心…"],
-		["core.js", "载入对战核心…"],
-		["ui.js", "载入界面…"],
-		["zh.js", "载入界面…"],
-		["decks.js", "载入界面…"],
-		["guide.js", "载入界面…"],
-		["fx.js", "载入界面…"],
-		["mat.js", "载入界面…"],
-		["inspect.js", "载入界面…"],
-		["theme.js", "载入界面…"],
-		["tutor.js", "载入界面…"],
-		["battle.js", "载入界面…"]
+		["i18n.js", W.runtime],
+		["runtime.js", W.runtime],
+		["engine.js", W.engine],
+		["pilot.js", W.core],
+		["core.js", W.core],
+		["ui.js", W.ui],
+		["say.js", W.ui],
+		["decks.js", W.ui],
+		["guide.js", W.ui],
+		["fx.js", W.ui],
+		["mat.js", W.ui],
+		["inspect.js", W.ui],
+		["theme.js", W.ui],
+		["tutor.js", W.ui],
+		["battle.js", W.ui]
 	];
+	// The words of the language in use (for Chinese: only what the rules engine says in English, the interface itself
+	// is written in Chinese) and, for another language, its cards.
+	steps.splice(1, 0, ["lang-" + lang + ".js", W.runtime]);
 	var dataFiles = ["cards.json", "decks.json", "prints.json", "meta.json", "guides.json"];
+	if (lang !== "zh") dataFiles.push("cards-" + lang + ".json");
 	var total = steps.length + dataFiles.length + 1, done = 0;
 
 	function progress(label) {
@@ -47,17 +92,17 @@
 		bar.style.width = Math.min(100, Math.round(done / total * 100)) + "%";
 	}
 	function fail(what, err) {
-		text.textContent = "载入失败";
+		text.textContent = W.failed;
 		errBox.hidden = false;
 		errBox.textContent = "";
 		var p = document.createElement("p");
-		p.textContent = "没能载入「" + what + "」。" + (navigator.onLine === false ? "现在好像没有网络；" : "") + "第一次打开需要联网把文件存到本机，之后可以离线使用。";
+		p.textContent = W.what.replace("{0}", what) + (navigator.onLine === false ? W.offline : "") + W.first;
 		var d = document.createElement("p");
 		d.className = "boot-detail";
 		d.textContent = String(err && err.message ? err.message : err || "");
 		var b = document.createElement("button");
 		b.type = "button";
-		b.textContent = "重试";
+		b.textContent = W.again;
 		b.addEventListener("click", function () { location.reload(); });
 		errBox.appendChild(p); errBox.appendChild(d); errBox.appendChild(b);
 	}
@@ -67,13 +112,13 @@
 			s.src = src + "?v=" + VERSION;
 			s.async = false;
 			s.onload = function () { resolve(); };
-			s.onerror = function () { reject(new Error("脚本没有载入：" + src)); };
+			s.onerror = function () { reject(new Error(W.script + src)); };
 			document.head.appendChild(s);
 		});
 	}
 	function loadJson(name) {
 		return fetch(name + "?v=" + VERSION, { cache: "no-cache" }).then(function (r) {
-			if (!r.ok) throw new Error(name + " 返回 " + r.status);
+			if (!r.ok) throw new Error(name + W.answered + r.status);
 			return r.json();
 		}).then(function (j) { progress(""); return j; });
 	}
@@ -88,12 +133,12 @@
 			.then(function () { return loadScript(st[0]); })
 			.then(function () { progress(""); });
 	});
-	chain.then(function () { current = "卡牌数据"; text.textContent = "载入卡牌数据…"; return dataPromise; })
+	chain.then(function () { current = W.cardData; text.textContent = W.cards; return dataPromise; })
 		.then(function (arr) {
-			current = "启动";
-			text.textContent = "启动规则引擎…";
+			current = W.starting;
+			text.textContent = W.start;
 			return paint().then(function () {
-				var data = { cards: arr[0], decks: arr[1], prints: arr[2], meta: arr[3], guides: arr[4], files: arr[3].files || {} };
+				var data = { cards: arr[0], decks: arr[1], prints: arr[2], meta: arr[3], guides: arr[4], files: arr[3].files || {}, cardsLang: arr[5] || null };
 				window.App.start({ GD: window.GD, PTCG: window.PTCG, data: data, version: VERSION });
 				progress("");
 				document.getElementById("boot").remove();

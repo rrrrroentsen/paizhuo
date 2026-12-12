@@ -3,6 +3,7 @@
 // The first half needs no page (Node can test it): colour arithmetic and the palette. The second half puts a palette
 // on the page, keeps a copy for the next start (boot.js puts it on before anything is drawn) and brings the screens
 // for choosing a look and mixing one.
+if (typeof T === "undefined" && typeof require === "function") require("./i18n.js");      // Node (the tests); the browser has loaded i18n.js before this file
 (function (root, factory) {
 	if (typeof module === "object" && module.exports) module.exports = factory();
 	else root.PTCGTheme = factory();
@@ -73,13 +74,13 @@ function tune(colour, surfaces, target, lighter) {
 // "dark" is the look the tool began with: the stylesheet itself, nothing is changed for it.
 const DARK = { bg: "#0d1412", acc: "#f0b84a" };
 const LOOKS = [
-	{ key: "auto", name: "跟随系统", note: "手机用浅色模式时是「浅色」，用深色模式时是「深色」" },
-	{ key: "light", name: "浅色", note: "白底深字", bg: "#ffffff", acc: "#f0b84a" },
-	{ key: "sepia", name: "米色", note: "偏暖的纸色，不那么亮", bg: "#f3ead8", acc: "#eaa53a" },
-	{ key: "gray", name: "浅灰", note: "比白色暗一档", bg: "#e4e7e5", acc: "#eaa53a" },
-	{ key: "dark", name: "深色", note: "原来的样子", bg: DARK.bg, acc: DARK.acc, builtin: true },
-	{ key: "black", name: "纯黑", note: "黑底浅字", bg: "#000000", acc: "#f0b84a" },
-	{ key: "custom", name: "自定义", note: "自己挑背景色和强调色" }
+	{ key: "auto", name: T("跟随系统"), note: T("手机用浅色模式时是「浅色」，用深色模式时是「深色」") },
+	{ key: "light", name: T("浅色"), note: T("白底深字"), bg: "#ffffff", acc: "#f0b84a" },
+	{ key: "sepia", name: T("米色"), note: T("偏暖的纸色，不那么亮"), bg: "#f3ead8", acc: "#eaa53a" },
+	{ key: "gray", name: T("浅灰"), note: T("比白色暗一档"), bg: "#e4e7e5", acc: "#eaa53a" },
+	{ key: "dark", name: T("深色"), note: T("原来的样子"), bg: DARK.bg, acc: DARK.acc, builtin: true },
+	{ key: "black", name: T("纯黑"), note: T("黑底浅字"), bg: "#000000", acc: "#f0b84a" },
+	{ key: "custom", name: T("自定义"), note: T("自己挑背景色和强调色") }
 ];
 const MODES = LOOKS.map(function (l) { return l.key; });
 function lookOf(key) { return LOOKS.find(function (l) { return l.key === key; }) || null; }
@@ -90,7 +91,7 @@ function resolve(choice, systemDark) {
 	if (key === "auto") key = systemDark === false ? "light" : "dark";
 	if (key === "custom") {
 		const bg = norm(c.bg), acc = norm(c.acc);
-		if (bg) return { key: "custom", name: "自定义", bg: bg, acc: acc || DARK.acc, builtin: false };
+		if (bg) return { key: "custom", name: T("自定义"), bg: bg, acc: acc || DARK.acc, builtin: false };
 		key = "dark";
 	}
 	const l = lookOf(key);
@@ -235,14 +236,14 @@ function install(App) {
 	}
 	const nameOf = function (choice) {
 		const l = lookOf(choice.mode) || lookOf("dark");
-		return l.key === "auto" ? l.name + "（现在是" + resolve(choice, systemDark()).name + "）" : l.name;
+		return l.key === "auto" ? T("{0}（现在是{1}）", l.name, resolve(choice, systemDark()).name) : l.name;
 	};
 
 	// ---- choosing a look
 	App.lookPicker = function (o) {
 		o = o || {};
 		const body = h("div", { class: "look-pick" });
-		const sheet = App.sheet({ title: "配色", sub: "整个工具的底色和文字，对战画面也跟着变", className: "sheet-look", body: body, onClose: function (why) { if (o.onClose) o.onClose(why); } });
+		const sheet = App.sheet({ title: T("配色"), sub: T("整个工具的底色和文字，对战画面也跟着变"), className: "sheet-look", body: body, onClose: function (why) { if (o.onClose) o.onClose(why); } });
 		const pick = function (key) {
 			const c = choiceNow();
 			if (key === "custom" && !c.bg) { App.lookEdit({ onDone: fill }); return; }
@@ -266,11 +267,11 @@ function install(App) {
 			}
 			body.appendChild(grid);
 			const l = lookOf(c.mode);
-			body.appendChild(h("p", { class: "muted small look-note", text: (l.key === "auto" ? l.note + "。现在是「" + resolve(c, systemDark()).name + "」" : l.name + "：" + l.note) + "。" }));
-			body.appendChild(h("p", { class: "fine", text: "卡牌自己的颜色不变。单独选过牌桌背景的，对战时照旧铺那张背景。" }));
+			body.appendChild(h("p", { class: "muted small look-note", text: T("{0}。", l.key === "auto" ? T("{0}。现在是「{1}」", l.note, resolve(c, systemDark()).name) : T("{0}：{1}", l.name, l.note)) }));
+			body.appendChild(h("p", { class: "fine", text: T("卡牌自己的颜色不变。单独选过牌桌背景的，对战时照旧铺那张背景。") }));
 			sheet.setButtons([
-				{ label: c.bg ? "调整自定义的颜色" : "自己调一套", kind: "plain", icon: "drop", onClick: function () { App.lookEdit({ onDone: fill }); } },
-				{ label: "完成", kind: "primary", grow: true, onClick: function (s) { s.close(); } }
+				{ label: c.bg ? T("调整自定义的颜色") : T("自己调一套"), kind: "plain", icon: "drop", onClick: function () { App.lookEdit({ onDone: fill }); } },
+				{ label: T("完成"), kind: "primary", grow: true, onClick: function (s) { s.close(); } }
 			]);
 		}
 		fill();
@@ -289,13 +290,13 @@ function install(App) {
 		const hsl = { bg: toHsl(parse(val.bg)), acc: toHsl(parse(val.acc)) };
 		let target = "bg";
 		const demo = h("div", { class: "look-demo" },
-			h("div", { class: "ld-head" }, h("b", { text: "牌桌" }), h("small", { text: "这里是照这两个颜色配出来的样子" })),
+			h("div", { class: "ld-head" }, h("b", { text: T("牌桌") }), h("small", { text: T("这里是照这两个颜色配出来的样子") })),
 			h("div", { class: "ld-panel" },
-				h("b", { text: "开一局" }),
-				h("p", {}, "正文是这个颜色，", h("span", { class: "ld-muted", text: "次要的字淡一些，" }), h("b", { class: "ld-hi", text: "要紧的词" }), "换成强调色。"),
-				h("div", { class: "ld-row" }, h("span", { class: "btn btn-primary btn-sm", text: "开始对战" }), h("span", { class: "btn btn-plain btn-sm", text: "卡组" }), h("span", { class: "ld-link", text: "规则速查" }))),
-			h("div", { class: "ld-table" }, h("span", { class: "ld-card t-l" }), h("span", { class: "ld-card t-p" }), h("span", { class: "ld-slot" }), h("small", { text: "牌桌" })));
-		const seg = h("div", { class: "seg look-target", role: "radiogroup", "aria-label": "调哪个颜色" });
+				h("b", { text: T("开一局") }),
+				h("p", {}, T("正文是这个颜色，"), h("span", { class: "ld-muted", text: T("次要的字淡一些，") }), h("b", { class: "ld-hi", text: T("要紧的词") }), T("换成强调色。")),
+				h("div", { class: "ld-row" }, h("span", { class: "btn btn-primary btn-sm", text: T("开始对战") }), h("span", { class: "btn btn-plain btn-sm", text: T("卡组") }), h("span", { class: "ld-link", text: T("规则速查") }))),
+			h("div", { class: "ld-table" }, h("span", { class: "ld-card t-l" }), h("span", { class: "ld-card t-p" }), h("span", { class: "ld-slot" }), h("small", { text: T("牌桌") })));
+		const seg = h("div", { class: "seg look-target", role: "radiogroup", "aria-label": T("调哪个颜色") });
 		const swatches = h("div", { class: "look-swatches" });
 		const ranges = {};
 		const range = function (key, label, max) {
@@ -310,14 +311,14 @@ function install(App) {
 			ranges[key] = { input: input, out: out };
 			return h("label", { class: "mat-range" }, h("span", { text: label }), input, out);
 		};
-		const hexInput = h("input", { type: "text", class: "input look-hex", maxlength: "7", autocapitalize: "off", autocorrect: "off", spellcheck: "false", "aria-label": "颜色的十六进制写法", placeholder: "#rrggbb" });
+		const hexInput = h("input", { type: "text", class: "input look-hex", maxlength: "7", autocapitalize: "off", autocorrect: "off", spellcheck: "false", "aria-label": T("颜色的十六进制写法"), placeholder: "#rrggbb" });
 		hexInput.addEventListener("input", function () {
 			const c = parse(hexInput.value);
 			if (!c || !/^#?[0-9a-f]{6}$/i.test(hexInput.value.trim())) return;
 			take(hex(c), true);
 		});
 		const info = h("div", { class: "look-info" });
-		const controls = h("div", { class: "mat-ctl" }, range("h", "色相", 360), range("s", "鲜艳", 100), range("l", "明暗", 100));
+		const controls = h("div", { class: "mat-ctl" }, range("h", T("色相"), 360), range("s", T("鲜艳"), 100), range("l", T("明暗"), 100));
 		const take = function (v, typed) {            // a colour from a swatch or typed in
 			const c = parse(v), t = toHsl(c), was = hsl[target];
 			hsl[target] = [t[1] === 0 ? was[0] : t[0], t[1], t[2]];          // a grey has no hue of its own: the slider stays where it was
@@ -330,7 +331,7 @@ function install(App) {
 			clear(seg);
 			for (const k of ["bg", "acc"]) {
 				seg.appendChild(h("button", { type: "button", class: "seg-item" + (target === k ? " on" : ""), role: "radio", "aria-checked": target === k ? "true" : "false", "data-target": k, onclick: function () { target = k; show(""); } },
-					h("i", { class: "look-dot", style: { background: val[k] } }), k === "bg" ? "背景色" : "强调色"));
+					h("i", { class: "look-dot", style: { background: val[k] } }), k === "bg" ? T("背景色") : T("强调色")));
 			}
 			clear(swatches);
 			for (const sw of SWATCHES[target]) swatches.appendChild(h("button", { type: "button", class: "look-swatch" + (val[target] === sw ? " on" : ""), "data-colour": sw, "aria-label": sw, style: { background: sw }, onclick: function () { take(sw, false); } }));
@@ -343,15 +344,15 @@ function install(App) {
 			ranges.l.input.style.setProperty("--mid", hex(fromHsl(t[0], t[1], 0.5)));
 			if (from !== "hex") hexInput.value = val[target];
 			clear(info);
-			info.appendChild(h("p", { class: "muted small", text: (p.dark ? "深底浅字" : "浅底深字") + "，文字和底色的对比度 " + p.info.text + " : 1（7 以上看着轻松）。" }));
-			if (p.info.text < 7) info.appendChild(h("p", { class: "warn", text: "这个背景色不深不浅，文字不够清楚。换得更浅或更深一些会好很多。" }));
-			if (p.info.accFill < 1.35) info.appendChild(h("p", { class: "warn", text: "强调色和背景太接近，按钮会加一圈细边，免得看不出来。" }));
+			info.appendChild(h("p", { class: "muted small", text: T("{0}，文字和底色的对比度 {1} : 1（7 以上看着轻松）。", p.dark ? T("深底浅字") : T("浅底深字"), p.info.text) }));
+			if (p.info.text < 7) info.appendChild(h("p", { class: "warn", text: T("这个背景色不深不浅，文字不够清楚。换得更浅或更深一些会好很多。") }));
+			if (p.info.accFill < 1.35) info.appendChild(h("p", { class: "warn", text: T("强调色和背景太接近，按钮会加一圈细边，免得看不出来。") }));
 		}
-		const sheet = App.sheet({ title: "自定义配色", sub: "挑背景色和强调色，其余的颜色自动配", className: "sheet-tall sheet-look sheet-look-edit",
-			body: [demo, info, seg, swatches, controls, h("label", { class: "look-hexrow" }, h("span", { text: "写法" }), hexInput)],
+		const sheet = App.sheet({ title: T("自定义配色"), sub: T("挑背景色和强调色，其余的颜色自动配"), className: "sheet-tall sheet-look sheet-look-edit",
+			body: [demo, info, seg, swatches, controls, h("label", { class: "look-hexrow" }, h("span", { text: T("写法") }), hexInput)],
 			buttons: [
-				{ label: "取消", kind: "ghost", onClick: function (s) { s.close("cancel"); } },
-				{ label: "用这套配色", kind: "primary", grow: true, onClick: function (s) {
+				{ label: T("取消"), kind: "ghost", onClick: function (s) { s.close("cancel"); } },
+				{ label: T("用这套配色"), kind: "primary", grow: true, onClick: function (s) {
 					core.setTheme({ mode: "custom", bg: val.bg, acc: val.acc });
 					apply(); s.close("saved");
 				} }

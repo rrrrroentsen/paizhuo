@@ -3,6 +3,7 @@
 // printed attacks and the wording of trainer cards and abilities, and follows the usual order of a turn — evolve,
 // attach, fetch and draw, fill the bench, bring up something that can fight — and attacks last.
 // Anything it cannot make sense of from the wording it leaves alone.
+// lang: off - this file reads the Chinese text of the cards (the rules engine works in Chinese whatever the language of the interface)
 (function (root, factory) {
 	if (typeof module === "object" && module.exports) module.exports = factory();
 	else root.PTCGPilot = factory();

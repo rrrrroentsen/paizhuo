@@ -48,6 +48,8 @@ PtcgDeckAgent chosen by hand; four small effect classes for them are part of cor
 of these Pokémon evolves from was derived from the species table of PokéAPI
 (https://github.com/PokeAPI/pokeapi, data/v2/csv/pokemon_species.csv, revision
 5787c890a4d0650e4c624bf1d17e5e7286b4500c).
+One of these Pokémon (润水鸭 PROMO21_037) has an attack whose text the official list leaves out on one of the
+card's two printings; the text is taken from the other printing.
 meta.json also carries two small data files of PtcgDeckAgent that its engine reads at run time
 (card_tag_overrides.json and ucis_registry_v1.json).
 
@@ -61,15 +63,59 @@ browser at run time from that public dataset, at that same revision (the address
 switched off in the settings), and are only kept in the browser's own cache on the device.
 The Chinese name and attack text of one card that PtcgDeckAgent only has in English were taken from the
 same dataset (meta.json, "zh").
+With "larger pictures" switched on in the settings (off unless switched on), the picture of a card that
+is looked at on its own is also requested, by the browser, from tcg.mik.moe; nothing of that site is
+part of this tool.
 
-4. Everything else
+4. The cards in English and in Japanese (cards-en.json, cards-ja.json)
+-----------------------------------------------------------------------
+The tool can be used in English and in Japanese as well. For every card of section 2 that exists in
+that language these two files hold the card's name there, the names and texts of its attacks and
+Abilities, the text of a trainer card, and - for every Chinese printing of section 3 - the printing of
+that language that shows the same picture (or, where there is none, the card's regular printing there):
+set, number, rarity and the place of its picture. Which card of another language a Chinese card is was
+worked out by this tool's build (tools/build/lang): for Pokémon from what a card carries in numbers and
+symbols in every language (species, HP, type, the cost and damage of each attack, and more where that
+leaves a choice), for trainer and Energy cards from a table of names made for this tool by hand, each
+line of which is held against the lists below. Nothing in these files was translated by this tool:
+names and texts are the official ones of each language, as the sources below have them. A card that has
+no version in a language (16 cards in English, 34 in Japanese) is shown in Chinese there.
+  * English: the card list of TCGdex - https://github.com/tcgdex/cards-database, revision
+    110917524aefd6eee70d40e008e73bf629c227ff, MIT License, Copyright (c) 2021 TCGdex. The wording of
+    seven VSTAR Power Abilities that this list leaves out was taken from
+    https://github.com/PokemonTCG/pokemon-tcg-data (revision 90f27d0e14cefe48ccb2b8922a7a356b2fcf0072).
+  * Japanese: https://github.com/type-null/PTCG-database, revision
+    18e0de2feb7a35ebe4296ede0ba6cc768961489b (its data ends on 2026-09-16), MIT License,
+    Copyright (c) 2025 Weihang Ren. Rarities it does not carry were taken from the Asian card list of
+    TCGdex (same repository and revision as above).
+  * The names of Pokémon species in both languages (for a Pokémon that is named without being one of
+    the tool's cards, such as the one a card evolves from): PokéAPI,
+    data/v2/csv/pokemon_species_names.csv, same revision as in section 2.
+NO card image of these languages is included either. In English the browser requests a card's picture
+at run time from the picture server of TCGdex (assets.tcgdex.net), in Japanese from the official card
+site (www.pokemon-card.com); it does not tell those sites which page asks. Where such a picture does not
+come, the Chinese picture of section 3 is shown instead, and the settings can keep the Chinese pictures
+altogether. English pictures are kept in the browser's own cache on the device like the Chinese ones
+when their site allows it; Japanese ones are only shown.
+
+5. Everything else
 -------------------
 runtime.js (a small stand-in for the Godot built-ins the engine needs), core.js, pilot.js (the general
 play style of the computer opponent), the user interface
-(index.html, app.css, boot.js, ui.js, zh.js, decks.js, guide.js - the deck guides -, fx.js - the animations
+(index.html, app.css, boot.js, ui.js, decks.js, guide.js - the deck guides -, fx.js - the animations
 of the table -, mat.js - the table backgrounds -, tutor.js - the beginner's tutorial and the rules at a
-glance -, theme.js - the looks (colours) -, battle.js), guides.json (the words of the deck guides), sw.js and
-the icons were written for this tool and may be used under the same Apache License, Version 2.0.
+glance -, theme.js - the looks (colours) -, inspect.js - a card looked at on its own -, battle.js),
+guides.json (the words of the deck guides), sw.js and the icons were written for this tool and may be used
+under the same Apache License, Version 2.0. So were the words of the interface in its three languages:
+i18n.js, lang-en.js, lang-ja.js and lang-zh.js, and say.js, which puts what the rules engine says into
+the language in use. The interface is written in Chinese; its English and Japanese (about a thousand
+sentences, and the 771 sentences the engine says during a match) were written for this tool, not by a
+professional translator and not checked by a native speaker; the game's own terms follow the official
+cards and rule books of each language. Of the deck guides, the names of the archetypes, the labels of
+the cards' roles and one sentence about each archetype exist in the three languages; the longer notes
+exist in Chinese only. The English and Japanese names of the built-in decks were made for this tool
+from the card names of those languages (the tournament lists carry Chinese players' nicknames for
+decks, which are given by their meaning).
 The deck guides (guide.js, guides.json): which archetypes the decks are sorted into follows the list of
 profiles in data/commentary/deck_knowledge.json of PtcgDeckAgent (see section 1; Apache License 2.0). The
 plan of each archetype and the note for each card were written for this tool from the texts of the cards;

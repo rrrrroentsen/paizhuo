@@ -1,8 +1,7 @@
 {
-  "name": "牌桌 · 个人练牌",
-  "short_name": "牌桌",
-  "description": "个人用的集换式卡牌对战练习工具（非官方）",
-  "lang": "zh-CN",
+  "name": "PaiZhuo 牌桌 · card practice",
+  "short_name": "PaiZhuo",
+  "description": "A personal practice table for a trading card game (unofficial) · 个人用的集换式卡牌对战练习工具（非官方）",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
