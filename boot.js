@@ -1,7 +1,7 @@
 // 牌桌 · boot — loads the engine and data with visible progress, then hands over to the interface.
 (function () {
 	"use strict";
-	var VERSION = "1.10.0";
+	var VERSION = "1.11.0";
 	// The language: what was chosen on this device (kept with the other preferences), else English. ?lang=zh in the
 	// address chooses one (the interface keeps it and takes it out of the address when it starts).
 	var LANGS = ["en", "zh", "ja"], lang = "en", asked = "";

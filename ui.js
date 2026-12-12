@@ -341,8 +341,8 @@ function inspectButton(view) {
 }
 App.bigCard = bigCard; App.inspectButton = inspectButton;
 
-// A card detail overlay. extra: elements shown under the text (attached cards, buttons ...)
-App.showCard = function (view, extra) {
+// What a card's detail view holds: { title, body }. extra: elements shown under the text (attached cards, buttons ...)
+App.cardDetail = function (view, extra) {
 	const c = core.card(view.uid);
 	// with pictures off the big card would only repeat the text below it
 	const showBig = core.prefs().images && view.print && picturesOf(view, "l").length;
@@ -354,7 +354,12 @@ App.showCard = function (view, extra) {
 	if (autoNote) info.appendChild(h("p", { class: "muted small auto-note", text: autoNote }));
 	if (!big && c) append(info, inspectButton(view));
 	if (extra) append(info, extra);
-	return App.sheet({ title: c ? c.name : T("卡牌"), className: "sheet-detail", body: h("div", { class: "detail" + (big ? "" : " detail-text") }, big ? h("div", { class: "detail-card" }, big) : null, info) });
+	return { title: c ? c.name : T("卡牌"), body: h("div", { class: "detail" + (big ? "" : " detail-text") }, big ? h("div", { class: "detail-card" }, big) : null, info) };
+};
+// A card detail overlay.
+App.showCard = function (view, extra) {
+	const d = App.cardDetail(view, extra);
+	return App.sheet({ title: d.title, className: "sheet-detail", body: d.body });
 };
 
 // ------------------------------------------------------------------ sheets (bottom sheet on phones, dialog on wide screens)
@@ -383,7 +388,9 @@ App.sheet = function (o) {
 		clear(foot);
 		foot.hidden = !buttons || !buttons.length;
 		for (const b of buttons || []) {
-			const btn = h("button", { type: "button", class: "btn " + (b.kind ? "btn-" + b.kind : "btn-plain"), disabled: b.disabled ? true : null, onclick: function () { if (b.onClick) b.onClick(ctl); } }, b.icon ? icon(b.icon) : null, b.label);
+			// (aria: what a button that shows only an icon is called; act: a name other code finds it by)
+			const btn = h("button", { type: "button", class: "btn " + (b.kind ? "btn-" + b.kind : "btn-plain") + (b.cls ? " " + b.cls : ""), disabled: b.disabled ? true : null, "aria-label": b.aria || null, "data-act": b.act || null,
+				onclick: function () { if (b.onClick) b.onClick(ctl); } }, b.icon ? icon(b.icon, b.iconCls) : null, b.label || null);
 			if (b.grow) btn.classList.add("grow");
 			foot.appendChild(btn);
 		}

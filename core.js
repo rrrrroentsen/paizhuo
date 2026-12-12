@@ -7,7 +7,7 @@ if (typeof T === "undefined" && typeof require === "function") require("./i18n.j
 })(typeof self !== "undefined" ? self : this, function () {
 "use strict";
 
-const VERSION = "1.10.0";
+const VERSION = "1.11.0";
 const STORE_PREFIX = "ptcgtable:v1:";
 // pilot.js: the general play style for decks that have none of their own
 const PilotLib = (typeof module === "object" && module.exports) ? require("./pilot.js") : (typeof self !== "undefined" ? self.PTCGPilot : null);

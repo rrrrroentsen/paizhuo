@@ -6,7 +6,7 @@ const h = App.h, icon = App.icon, clear = App.clear;
 let core = null;
 const HUMAN = 0, AI = 1;
 const S = { match: null, sel: null, target: null, prompt: null, promptSheet: null, aiTimer: 0, stall: 0, logSeen: 0, legal: [], els: null, handIds: null, fresh: new Set(), overShown: false, lastTurnToast: -1, spot: 0, mounted: false,
-	fx: null, shown: null, shownN: 0, actor: HUMAN, undoing: false, ended: null, overSheet: null, undoNote: null };
+	fx: null, shown: null, shownN: 0, actor: HUMAN, undoing: false, ended: null, overSheet: null, undoNote: null, pv: null, moreSheet: null };
 
 App.initBattle = function (c) { core = c; };
 App.battleActive = function () { return !!S.match; };
@@ -263,7 +263,12 @@ window.addEventListener("orientationchange", onResize);
 
 // ------------------------------------------------------------------ the loop
 function stopAI() { if (S.aiTimer) { clearTimeout(S.aiTimer); S.aiTimer = 0; } }
-function closePrompt() { if (S.promptSheet && !S.promptSheet.closed) S.promptSheet.close("done"); S.promptSheet = null; S.prompt = null; }
+function closePrompt() {
+	if (S.moreSheet && !S.moreSheet.closed) S.moreSheet.close("done");               // (a card of the choice that is being read)
+	S.moreSheet = null; S.pv = null;
+	if (S.promptSheet && !S.promptSheet.closed) S.promptSheet.close("done");
+	S.promptSheet = null; S.prompt = null;
+}
 function drive() {
 	const m = S.match;
 	if (!m || !S.mounted || S.undoing) return;
@@ -857,16 +862,21 @@ function chipsOf(title, views) {
 	for (const v of views) box.appendChild(h("button", { type: "button", class: "chip " + App.typeClass(core.card(v.uid)), onclick: function () { App.showCard(v); } }, v.name));
 	return box;
 }
-function showSlot(sv, focusAttacks) {
-	const m = S.match;
-	const mine = sv.owner === HUMAN;
-	const myTurn = S.pend && S.pend.type === "main";
+// what is on a Pokémon in play: its HP, the damage, special conditions, and the cards attached to it or under it
+function slotState(sv) {
 	const state = h("div", { class: "slot-state" });
 	state.appendChild(h("div", { class: "slot-state-hp" }, h("b", { text: "HP " + sv.hp + " / " + sv.maxHp }), sv.damage ? h("span", { text: T("已受伤害 {0}", sv.damage) }) : null,
 		sv.status.map((st) => h("i", { class: "mk mk-st mk-" + st, text: App.STATUS_FULL[st] || st }))));
 	const en = chipsOf(T("能量"), sv.energies); if (en) state.appendChild(en);
 	const tl = chipsOf(T("道具"), sv.tools); if (tl) state.appendChild(tl);
 	if (sv.stack.length > 1) state.appendChild(chipsOf(T("进化前"), sv.stack.slice(0, -1)));
+	return state;
+}
+function showSlot(sv, focusAttacks) {
+	const m = S.match;
+	const mine = sv.owner === HUMAN;
+	const myTurn = S.pend && S.pend.type === "main";
+	const state = slotState(sv);
 	const acts = h("div", { class: "slot-acts" });
 	let sheet = null;
 	const run = function (a) { sheet.close(); doAct(a); };
@@ -925,7 +935,7 @@ function slotTile(sv, label) {
 	return [App.cardEl(sv.top, { size: "s", key: "prompt" }), h("span", { class: "pick-info" }, h("b", { text: sv.top.name }), h("small", { text: where(sv) + " · HP " + sv.hp + "/" + sv.maxHp }), letters.length ? en : null, label && label.indexOf(sv.top.name) < 0 ? h("small", { class: "pick-label", text: App.zhPrompt(label) }) : null)];
 }
 function entryTile(e) {
-	if (e.t === "card") return [App.cardEl(e.card, { size: "m", key: "prompt" }), h("span", { class: "pick-cap", text: e.label && e.label.indexOf(e.card.name) < 0 ? App.zhPrompt(e.label) : e.card.name })];
+	if (e.t === "card") return [App.cardEl(e.card, { size: "m", key: "prompt" }), h("span", { class: "pick-cap" }, h("span", { text: e.label && e.label.indexOf(e.card.name) < 0 ? App.zhPrompt(e.label) : e.card.name }))];
 	if (e.t === "slot") return slotTile(e.slot, e.label);
 	const kids = [];
 	if (e.card) kids.push(App.cardEl(e.card, { size: "s", key: "prompt" }));
@@ -934,11 +944,135 @@ function entryTile(e) {
 }
 function tileClass(e) { return "pick pick-" + e.t + (e.t === "text" && e.card ? " pick-withcard" : ""); }
 
+// ------------------------------------------------------------------ prompts: reading a card before choosing it
+// A choice is of no use to somebody who does not know the cards. Every tile of a choice that stands for a card, or
+// for a Pokémon in play, therefore has a small button beside it - the "i" mark - that opens the card: its picture,
+// its text and, for a Pokémon in play, what is on it. That sheet leafs through the other cards of the same choice
+// and can choose the one it shows, so that nobody has to find the tile again. On a wide screen the choice has a
+// pane as well, which shows the text of the card the pointer (or the keyboard, or a finger) is on.
+// While the coach of the lesson leads, only what the coach lights up can be tapped: the tiles then have no such
+// button (the pane works, there is nothing to tap in it).
+//   S.pv: what the tiles of the choice on screen share - { pane, paneKey, any: a tile has a card to read, late: one will
+//   have when the rest of the zone is opened, led: the coach leads }
+function tileInfo(e) {
+	if (e.t === "slot") return { view: e.slot.top, slot: e.slot, key: "s:" + e.slot.key };
+	return e.card && e.card.uid ? { view: e.card, slot: null, key: "c:" + e.card.uid } : null;
+}
+function paneShow(d) {
+	const pv = S.pv;
+	if (!pv || pv.paneKey === d.key || pv.pane.offsetParent === null) return;          // (a narrow screen has no pane)
+	pv.paneKey = d.key;
+	clear(pv.pane);
+	pv.pane.appendChild(App.cardText(d.view.uid));
+	if (d.slot) pv.pane.appendChild(slotState(d.slot));
+	pv.pane.scrollTop = 0;
+}
+// A long press that opened a card's sheet may end with a click of its own when the finger is lifted. That click
+// belongs to the press, not to what lies under the finger by then (the sheet, or the dark beside it, which would
+// close it again): a click that comes with no new touch and no key before it is dropped.
+let pressTail = false;
+document.addEventListener("pointerdown", function () { pressTail = false; }, true);
+document.addEventListener("keydown", function () { pressTail = false; }, true);
+document.addEventListener("click", function (ev) { if (!pressTail) return; pressTail = false; ev.stopPropagation(); ev.preventDefault(); }, true);
+// A tile in its cell of the grid, with the "i" mark where there is a card to read.
+//   verb: function -> what choosing the tile from the card's own sheet is called right now ({ text, kind }), or null
+//   when it cannot be chosen there; without it the sheet only shows the card
+function cellOf(tile, e, verb) {
+	const cell = h("div", { class: "pick-cell" }, tile);
+	const d = tileInfo(e), pv = S.pv;
+	if (!d || !pv) return cell;
+	pv.any = true;
+	const look = function () { paneShow(d); };
+	tile.addEventListener("mouseenter", look); tile.addEventListener("focus", look); tile.addEventListener("click", look);
+	if (pv.led) return cell;
+	const c = core.card(d.view.uid);
+	const more = h("button", { type: "button", class: "pick-more", "aria-label": T("详情：{0}", c ? c.name : core.zhText(String(d.view.name))), title: T("详情") }, icon("info"));
+	const m = { d: d, tile: tile, verb: verb || null };
+	more._more = m; tile._more = m;
+	more.addEventListener("click", function () { openMore(m); });
+	// (the right mouse button, and a long press where the browser makes a "context menu" of it, do the same)
+	tile.addEventListener("contextmenu", function (ev) { ev.preventDefault(); pressTail = true; openMore(m); });
+	cell.classList.add("has-more");
+	cell.appendChild(more);
+	return cell;
+}
+// what a tile that cannot be chosen does when it is tapped: it shows its card
+function lookAt(tile, e) { if (tile._more) openMore(tile._more); else if (e.t === "card") App.showCard(e.card); }
+function pickVerb(e, on) { return on ? { text: T("取消选择¦这一张"), kind: "plain" } : { text: e.t === "slot" ? T("选这只宝可梦") : T("选这张"), kind: "primary" }; }
+// The sheet of one card of the choice. It begins at the tile whose mark was tapped.
+function openMore(first) {
+	const ps = S.promptSheet;
+	if (!ps || ps.closed || S.undoing || (S.moreSheet && !S.moreSheet.closed)) return;
+	if (!core.prefs().moreSeen) core.setPrefs({ moreSeen: true });                    // the hint about the mark has done its job
+	// the cards of this choice that are on screen, each of them once, in the order they lie in the panel
+	const groups = function () {
+		const by = new Map(), out = [];
+		for (const b of Array.from(ps.body.querySelectorAll(".pick-more"))) {
+			const m = b._more;
+			if (!m || b.offsetParent === null || b.closest("details:not([open])")) continue;      // (not the rest of a zone while it is folded away)
+			let g = by.get(m.d.key);
+			if (!g) { g = { key: m.d.key, items: [] }; by.set(m.d.key, g); out.push(g); }
+			g.items.push(m);
+		}
+		return out;
+	};
+	const verbOf = function (m) { return m.verb && m.tile.isConnected !== false && !m.tile.disabled ? m.verb() : null; };
+	let sheet = null, at = first;
+	const show = function (m) {
+		at = m;
+		const gs = groups(), i = gs.findIndex(function (g) { return g.key === m.d.key; });
+		const det = App.cardDetail(m.d.view, m.d.slot ? slotState(m.d.slot) : null);
+		sheet.setTitle(det.title, [m.d.slot ? where(m.d.slot) : "", gs.length > 1 && i >= 0 ? (i + 1) + " / " + gs.length : ""].filter(Boolean).join(" · "));
+		clear(sheet.body);
+		sheet.body.appendChild(det.body);
+		sheet.body.scrollTop = 0;
+		const v = verbOf(m), btns = [];
+		if (gs.length > 1) {
+			btns.push({ icon: "back", aria: T("上一张"), kind: "plain", cls: "btn-nav", act: "prev", disabled: i <= 0, onClick: function () { go(-1); } });
+			btns.push({ icon: "back", iconCls: "flip", aria: T("下一张"), kind: "plain", cls: "btn-nav", act: "next", disabled: i < 0 || i >= gs.length - 1, onClick: function () { go(1); } });
+		}
+		btns.push(v ? { label: v.text, kind: v.kind, grow: true, act: "choose", onClick: function () {
+			const tile = m.tile;
+			sheet.close("choose");
+			tile.click();
+			if (tile.isConnected !== false && tile.scrollIntoView) tile.scrollIntoView({ block: "nearest" });
+		} } : { label: T("回到选择"), kind: "plain", grow: true, act: "back", onClick: function () { sheet.close("back"); } });
+		sheet.setButtons(btns);
+	};
+	// to the card before or after this one; of several tiles with the same card, one that can be chosen
+	const go = function (dl) {
+		const gs = groups(), i = gs.findIndex(function (g) { return g.key === at.d.key; });
+		const g = gs[i < 0 ? 0 : i + dl];
+		if (g) show(g.items.find(verbOf) || g.items[0]);
+	};
+	const onKey = function (ev) {
+		if (!sheet || sheet.closed || (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight")) return;
+		const open = document.querySelectorAll("#layer .sheet-wrap:not(.out)");
+		if (open[open.length - 1] !== sheet.el) return;                               // (something else lies on top of it)
+		ev.preventDefault();
+		go(ev.key === "ArrowLeft" ? -1 : 1);
+	};
+	sheet = App.sheet({ title: "", className: "sheet-detail sheet-more", body: null, onClose: function () { document.removeEventListener("keydown", onKey); if (S.moreSheet === sheet) S.moreSheet = null; } });
+	S.moreSheet = sheet;
+	document.addEventListener("keydown", onKey);
+	show(first);
+}
+
 function showPrompt(p) {
 	if (S.promptSheet && !S.promptSheet.closed) return;
 	S.prompt = p;
+	const pv = S.pv = { pane: h("aside", { class: "pick-pane" }, h("p", { class: "muted small", text: T("把鼠标移到卡上，或点一张卡，这里会显示它的文字。") })), paneKey: "", any: false, late: false,
+		led: isTutor() && App.tutor.status().guided };
 	const ui = PROMPTS[p.kind] ? PROMPTS[p.kind](p) : stepPrompt(p);
-	const sheet = App.sheet({ title: zh(App.zhPrompt(ui.title || p.title)), sub: ui.sub || "", body: ui.body, closable: false, modal: true, peek: true, className: "sheet-prompt" + (ui.tall ? " sheet-tall" : ""), buttons: [] });
+	let body = ui.body;
+	const split = pv.any || pv.late;
+	if (split) {
+		// until the mark has been used once, a line says what it is for
+		const hint = pv.any && !pv.led && !core.prefs().moreSeen ? h("p", { class: "pick-hint" }, icon("info"), h("span", { text: T("不认识的卡，点它的「i」标记看详情。") })) : null;
+		body = h("div", { class: "pick-split" }, h("div", { class: "pick-main" }, hint, body), pv.pane);
+	}
+	const sheet = App.sheet({ title: zh(App.zhPrompt(ui.title || p.title)), sub: ui.sub || "", body: body, closable: false, modal: true, peek: true,
+		className: "sheet-prompt" + (ui.tall ? " sheet-tall" : "") + (split ? " sheet-split" : ""), buttons: [] });
 	S.promptSheet = sheet;
 	if (undoInfo()) {
 		// a choice the player would rather not make: back to before the step that asked for it
@@ -949,7 +1083,7 @@ function showPrompt(p) {
 	ui.onChange = refresh;
 	refresh();
 }
-// a grid the player picks from; returns { el, picked: Set(index), refresh }
+// a grid the player picks from; returns { el, picked: Set(index), paint }
 function picker(entries, o) {
 	const picked = new Set();
 	const el = h("div", { class: "pick-grid" + (o.list ? " pick-list" : "") });
@@ -960,7 +1094,7 @@ function picker(entries, o) {
 		const b = h("button", { type: "button", class: tileClass(e) + (idx < 0 ? " off" : ""), "data-pick": String(idx), disabled: disabled && !o.viewDisabled ? true : null }, entryTile(e));
 		if (idx < 0 && !o.locked) b.appendChild(h("span", { class: "pick-badge", text: T("不可选") }));
 		b.addEventListener("click", function () {
-			if (disabled) { if (e.t === "card") App.showCard(e.card); return; }
+			if (disabled) { lookAt(b, e); return; }
 			if (picked.has(idx)) picked.delete(idx);
 			else {
 				if (o.max === 1) picked.clear();
@@ -972,10 +1106,11 @@ function picker(entries, o) {
 			if (o.instant && picked.size === 1) o.instant(idx);
 		});
 		tiles.push([b, idx]);
-		el.appendChild(b);
+		// (an option in words that comes with a card is not that card: its sheet only shows it)
+		el.appendChild(cellOf(b, e, disabled || e.t === "text" ? null : function () { return pickVerb(e, picked.has(idx)); }));
 	});
 	function paintTiles() { for (const t of tiles) t[0].classList.toggle("on", picked.has(t[1])); }
-	return { el: el, picked: picked };
+	return { el: el, picked: picked, paint: paintTiles };
 }
 function countLabel(n, min, max) { return min === max ? T("已选 {0} / {1}", n, max) : T("已选 {0}（{1} 到 {2} 个）", n, min, max); }
 
@@ -1043,7 +1178,7 @@ const PROMPTS = {
 		const ui = { title: p.title || T("学习装置"), sub: T("可以把 1 个基本能量转给这只宝可梦") };
 		const en = picker(p.energies.map((c) => ({ t: "card", card: c, label: "" })), { max: 1, onChange: function () { ui.onChange(); } });
 		const sl = picker(p.slots.map((s) => ({ t: "slot", slot: s, label: "" })), { max: 1, list: true, onChange: function () { ui.onChange(); } });
-		if (p.slots.length === 1) { sl.picked.add(0); sl.el.firstChild.classList.add("on"); }
+		if (p.slots.length === 1) { sl.picked.add(0); sl.paint(); }
 		ui.body = [h("h3", { class: "sec-title", text: T("选 1 个能量") }), en.el, h("h3", { class: "sec-title", text: T("转给") }), sl.el];
 		ui.buttons = function () {
 			return [{ label: T("不转移"), kind: "plain", onClick: function () { answer(p, null); } },
@@ -1069,6 +1204,7 @@ function stepPrompt(p) {
 		const interactive = !p.readonly && p.clickable;
 		const shown = interactive ? p.display.filter((e) => e.index >= 0) : p.display;
 		const rest = interactive ? p.display.filter((e) => e.index < 0) : [];
+		if (rest.some(tileInfo)) S.pv.late = true;                                     // (cards to read that come on screen only when the rest is opened)
 		const textOnly = shown.every((e) => e.t === "text");
 		const single = p.min === 1 && p.max === 1;
 		const pk = picker(shown, { max: Math.max(1, p.max), list: (textOnly && shown.length > 0) || p.mode === "slots", locked: !interactive, viewDisabled: true, onChange: function () { ui.onChange(); },
@@ -1100,8 +1236,8 @@ function stepPrompt(p) {
 				const grid = h("div", { class: "pick-grid" });
 				for (const e of rest) {
 					const b = h("button", { type: "button", class: tileClass(e) + " off" }, entryTile(e));
-					b.addEventListener("click", function () { if (e.t === "card") App.showCard(e.card); });
-					grid.appendChild(b);
+					b.addEventListener("click", function () { lookAt(b, e); });
+					grid.appendChild(cellOf(b, e, null));
 				}
 				det.appendChild(grid);
 			});
@@ -1142,17 +1278,17 @@ function stepPrompt(p) {
 			p.display.forEach(function (e) {
 				const idx = e.index;
 				const a = assigns.find((x) => x.source === idx);
-				const b = h("button", { type: "button", class: tileClass(e) + (idx < 0 ? " off" : "") + (cur === idx ? " on" : "") + (a ? " done" : "") }, entryTile(e));
+				const b = h("button", { type: "button", class: tileClass(e) + (idx < 0 ? " off" : "") + (idx >= 0 && cur === idx ? " on" : "") + (a ? " done" : "") }, entryTile(e));
 				if (idx < 0) b.appendChild(h("span", { class: "pick-badge", text: T("不可选") }));
 				if (a) b.appendChild(h("span", { class: "pick-badge to", text: T("→ {0}", nameOf(p.targets[a.target])) }));
 				b.addEventListener("click", function () {
-					if (idx < 0) { if (e.t === "card") App.showCard(e.card); return; }
+					if (idx < 0) { lookAt(b, e); return; }
 					if (a) { assigns.splice(assigns.indexOf(a), 1); cur = -1; }
 					else if (cur === idx) cur = -1;
 					else { if (assigns.length >= limit) { App.toast(T("最多分配 {0} 个", limit), 1500); return; } cur = idx; }
 					paintAssign(); ui.onChange();
 				});
-				srcBox.appendChild(b);
+				srcBox.appendChild(cellOf(b, e, idx < 0 ? null : function () { return a ? { text: T("收回这张"), kind: "plain" } : pickVerb(e, cur === idx); }));
 			});
 			p.targets.forEach(function (e, t) {
 				const n = perTarget(t);
@@ -1164,7 +1300,7 @@ function stepPrompt(p) {
 					assigns.push({ source: cur, target: t }); cur = -1;
 					paintAssign(); ui.onChange();
 				});
-				tgtBox.appendChild(b);
+				tgtBox.appendChild(cellOf(b, e, function () { return cur >= 0 && targetOk(t) ? { text: T("分配给它"), kind: "primary" } : null; }));
 			});
 			sumBox.textContent = cur >= 0 ? T("再点下面的一个目标") : (assigns.length ? T("已分配 {0}{1}，点已分配的可以收回", assigns.length, p.max > 0 ? " / " + p.max : "") : T("先点一张要分配的，再点目标"));
 		}
@@ -1197,7 +1333,7 @@ function stepPrompt(p) {
 					h("b", { text: String(counts[t]) }),
 					h("button", { type: "button", class: "btn-icon", "aria-label": T("增加"), disabled: canAdd ? null : true, onclick: function () { counts[t]++; paintCounters(); ui.onChange(); } }, icon("plus")),
 					h("button", { type: "button", class: "btn btn-ghost btn-sm", disabled: canAdd ? null : true, onclick: function () { counts[t] += left; paintCounters(); ui.onChange(); } }, T("全放这"))));
-			list.appendChild(row);
+			list.appendChild(cellOf(row, e, null));
 		});
 		sumBox.textContent = T("还有 {0} 个伤害指示物要放（每个 10 点伤害）", left);
 	}
