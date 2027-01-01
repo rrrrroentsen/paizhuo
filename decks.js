@@ -171,7 +171,7 @@ App.views.deck = function (args) {
 		tiles.appendChild(h("div", { class: "lv-tile lv" + L.n + (w > 0 ? " lit" : "") }, h("b", null, App.levelDot(L.n, w > 0), L.name), h("span", { text: n ? T("{0} 胜 / {1} 局", w, n) : T("还没打过") })));
 	}
 	bar.appendChild(tiles);
-	bar.appendChild(h("p", { class: "muted small", text: prog.top ? T("用这副卡组赢过哪一档的电脑，就点亮哪种颜色。") : T("用这副卡组赢一局，就点亮对手那一档的颜色：白、绿、紫、金。") }));
+	bar.appendChild(h("p", { class: "muted small", text: prog.top ? T("用这副卡组赢过哪一档的电脑，就点亮哪种颜色。") : T("用这副卡组赢一局，就点亮对手那一档的颜色：白、绿、紫、金、彩。") }));
 	bar.appendChild(h("div", { class: "btn-row" },
 		h("button", { type: "button", class: "btn btn-primary", disabled: problems.length ? true : null, onclick: function () { core.setPrefs({ lastPlayerDeck: id }); App.go(""); App.toast(T("已选为我的卡组")); } }, icon("play"), T("用这副打")),
 		h("button", { type: "button", class: "btn btn-plain", disabled: problems.length ? true : null, onclick: function () { core.setPrefs({ lastAiDeck: id }); App.go(""); App.toast(T("已选为对手的卡组")); } }, T("让对手用")),
@@ -198,6 +198,10 @@ App.views.deck = function (args) {
 		body.appendChild(h("section", { class: "panel" }, h("h2", { text: T("牌桌背景") }), matRow));
 	}
 
+	// the hand a match begins with, in numbers; the deck's versions and what it differs in from another deck (2.0.0)
+	body.appendChild(oddsPanel(id));
+	body.appendChild(versionsPanel(id, kind));
+
 	const groups = sortedEntries(id);
 	for (const g of GROUPS) {
 		const list = groups[g[0]];
@@ -223,6 +227,103 @@ App.views.deck = function (args) {
 	} }, icon("trash"), T("删除这副卡组"))));
 	return main;
 };
+
+// ------------------------------------------------------------------ two panels that stay folded until asked for (2.0.0)
+const openFold = Object.create(null);          // which of them are open (for as long as the page is loaded)
+function fold(key, title, sub, build, cls) {
+	const sec = h("section", { class: "panel fold " + (cls || ""), "data-fold": key });
+	const box = h("div", { class: "fold-body" });
+	const btn = h("button", { type: "button", class: "btn btn-plain btn-sm fold-btn", "aria-expanded": "false" });
+	const set = function (open) {
+		openFold[key] = open;
+		sec.classList.toggle("open", open);
+		btn.setAttribute("aria-expanded", open ? "true" : "false");
+		btn.textContent = open ? T("收起") : T("展开");
+		App.clear(box);
+		if (open) build(box);
+	};
+	btn.onclick = function () { set(!openFold[key]); };
+	sec.appendChild(h("div", { class: "panel-row" }, h("div", null, h("h2", { text: title }), sub ? h("p", { class: "muted small", text: sub }) : null), btn));
+	sec.appendChild(box);
+	set(!!openFold[key]);
+	return sec;
+}
+// The hand a match begins with: exact numbers from the list of cards (core.openingOdds), no games are played.
+const pct = function (p) { return p >= 0.9995 ? "100%" : (p < 0.0005 ? "0%" : (p < 0.1 ? (p * 100).toFixed(1) : String(Math.round(p * 100))) + "%"); };
+function oddsPanel(id) {
+	const o = core.openingOdds(id);
+	if (!o || !o.ok) return h("section", { class: "panel fold", "data-fold": "odds" + id, "data-ok": "0" }, h("h2", { text: T("起手概率") }), h("p", { class: "muted small", text: T("卡组里有基础宝可梦、张数够了以后，这里会算出起手的各种概率。") }));
+	return fold("odds" + id, T("起手概率"), T("重抽、起手有没有能量、每张卡起手摸到和被放进奖赏卡的机会。"), function (box) {
+		const tile = function (v, label, key) { return h("div", { class: "odds-tile", "data-odds": key, "data-value": String(v) }, h("b", { text: pct(v) }), h("span", { text: label })); };
+		box.appendChild(h("div", { class: "odds-tiles" }, tile(o.mulligan, T("第一手没有基础宝可梦，要重抽"), "mulligan"), tile(o.oneBasic, T("起手只有 1 只基础宝可梦"), "one"), tile(o.energyOpen, T("起手有能量"), "energy"), tile(o.energyTurn2, T("到第 2 个回合摸到过能量"), "energy2")));
+		const tb = h("tbody");
+		let all = false;
+		const rows = function () {
+			App.clear(tb);
+			for (const c of (all ? o.cards : o.cards.slice(0, 10))) {
+				const card = core.card(c.uid);
+				tb.appendChild(h("tr", { "data-uid": c.uid }, h("td", null, h("span", { class: "odds-name", text: card ? card.name : c.uid }), h("small", { text: "×" + c.n })),
+					h("td", { class: "num", text: pct(c.open) }), h("td", { class: "num", text: pct(c.turn2) }), h("td", { class: "num", text: pct(c.prized) })));
+			}
+		};
+		rows();
+		box.appendChild(h("div", { class: "tbl-wrap" }, h("table", { class: "tbl odds-tbl" }, h("thead", null, h("tr", null, h("th", { text: T("卡") }), h("th", { class: "num", text: T("起手有") }), h("th", { class: "num", text: T("第 2 回合前") }), h("th", { class: "num", text: T("在奖赏卡里") }))), tb)));
+		if (o.cards.length > 10) {
+			const more = h("button", { type: "button", class: "btn btn-ghost btn-sm odds-more", onclick: function () { all = !all; rows(); more.textContent = all ? T("只看前 10 种") : T("显示全部 {0} 种", o.cards.length); } }, T("显示全部 {0} 种", o.cards.length));
+			box.appendChild(more);
+		}
+		box.appendChild(h("p", { class: "muted small", text: T("都是按卡表算出来的准确数字，没有靠模拟：起手 7 张里没有基础宝可梦会洗回去重抽，这一点已经算在里面。「第 2 回合前」是起手 7 张加上两次回合开始的抽牌，不算用卡检索到的。同名的训练家卡和能量卡合在一起算。") }));
+	}, "fold-odds");
+}
+// The versions of a deck of one's own (core.deckVersions), and what two lists of cards differ in.
+function diffSheet(title, sub, from, to, labels) {
+	const d = core.deckDiff(from, to), sum = function (l) { return l.reduce(function (s, e) { return s + e[1]; }, 0); };
+	const list = function (rows, sign, cls) {
+		const ul = h("ul", { class: "diff-list " + cls });
+		for (const e of rows) { const c = core.card(e[0]); ul.appendChild(h("li", { "data-uid": e[0] }, h("b", { text: sign + e[1] }), h("span", { text: c ? c.name : e[0] }))); }
+		return ul;
+	};
+	App.sheet({ title: title, sub: sub, className: "sheet-diff", body: h("div", { class: "diff", "data-same": String(d.same), "data-plus": String(sum(d.plus)), "data-minus": String(sum(d.minus)) },
+		!d.plus.length && !d.minus.length ? h("p", { class: "muted", text: T("两份卡表完全一样。") }) : null,
+		d.plus.length ? h("div", null, h("h3", { text: labels[0] }), list(d.plus, "+", "plus")) : null,
+		d.minus.length ? h("div", null, h("h3", { text: labels[1] }), list(d.minus, "−", "minus")) : null,
+		d.plus.length || d.minus.length ? h("p", { class: "muted small", text: T("另外 {0} 张是一样的。", d.same) }) : null),
+	buttons: [{ label: T("好"), kind: "primary", grow: true, onClick: function (s) { s.close(); } }] });
+}
+function versionsPanel(id, kind) {
+	const mine = kind === "user";
+	return fold("ver" + id, mine ? T("版本和对比") : T("和别的卡组对比"), mine ? T("这副卡组改过几次、每一版打得怎么样；也可以和另一副卡组比。") : T("看这副卡组和另一副差在哪些卡上。"), function (box) {
+		const v = core.deckVersions(id);
+		if (mine && !v.list.length) box.appendChild(h("p", { class: "muted", text: T("用这副卡组打完一局，这里就会记下当时的卡表；以后改了卡表再打，就是一个新的版本，各版的胜负分开算。") }));
+		if (mine && v.list.length) {
+			if (v.edited) box.appendChild(h("p", { class: "ver-edited" }, h("span", { text: T("现在的卡表改过，还没有打过。") }),
+				h("button", { type: "button", class: "btn btn-plain btn-sm", "data-act": "ver-now", onclick: function () { diffSheet(T("改了什么"), T("和最近打过的那一版比"), v.list[0].cards, v.cards, [T("加进来的"), T("拿出去的")]); } }, T("看改了什么"))));
+			const ul = h("ul", { class: "ver-list" });
+			v.list.forEach(function (x, i) {
+				const prev = v.list[i + 1], d = prev ? core.deckDiff(prev.cards, x.cards) : null;
+				const moved = d ? d.plus.reduce(function (s, e) { return s + e[1]; }, 0) : 0;
+				ul.appendChild(h("li", { class: "ver" + (x.current ? " current" : ""), "data-ver": x.h, "data-n": String(x.n), "data-w": String(x.w) },
+					h("span", { class: "ver-main" }, h("b", { text: App.fmtDate(x.t) }), x.current ? h("i", { class: "ver-tag", text: T("现在这一版") }) : null),
+					h("span", { class: "ver-sub", text: T("{0} 胜 / {1} 局", x.w, x.n) + " · " + (d ? T("比上一版换了 {0} 张", moved) : T("最早记下的一版")) }),
+					h("span", { class: "ver-btns" },
+						d ? h("button", { type: "button", class: "btn btn-plain btn-sm", "data-act": "ver-diff", onclick: function () { diffSheet(T("这一版改了什么"), App.fmtDate(x.t), prev.cards, x.cards, [T("加进来的"), T("拿出去的")]); } }, T("看改动")) : null,
+						x.h !== v.now ? h("button", { type: "button", class: "btn btn-ghost btn-sm", "data-act": "ver-restore", onclick: function () {
+							App.confirm(T("把卡表换回 {0} 的这一版？现在的卡表会被替换。", App.fmtDate(x.t)), T("换回"), false).then(function (ok) {
+								if (!ok) return;
+								const r = core.restoreVersion(id, x.h);
+								if (r) { App.toast(r.gone ? T("已换回；有 {0} 张卡现在已经没有了，没放回来", r.gone) : T("已换回这一版")); App.render(); }
+							});
+						} }, T("换回这一版")) : null)));
+			});
+			box.appendChild(ul);
+		}
+		box.appendChild(h("div", { class: "btn-row" }, h("button", { type: "button", class: "btn btn-plain", "data-act": "deck-compare", onclick: function () {
+			App.pickDeck({ title: T("和哪一副比"), current: id }).then(function (other) {
+				if (other != null && Number(other) !== id) diffSheet(T("两副卡组差在哪"), T("{0}  和  {1}", App.deckName(id), App.deckName(other)), core.deckList(other), core.deckList(id), [T("这一副多出来的"), T("另一副多出来的")]);
+			});
+		} }, icon("swap"), T("和另一副卡组比"))));
+	}, "fold-ver");
+}
 
 // card sheet inside a deck: text + the printing picker
 function openCardInDeck(deckId, e) {
@@ -365,7 +466,7 @@ App.views.edit = function (args) {
 		}
 	}
 	function addCards() {
-		let filter = "all", type = "", stage = "";
+		let filter = "all", type = "", stage = "", fresh = false;
 		const input = h("input", { type: "search", class: "input", placeholder: T("搜卡名（中文或英文）"), "aria-label": T("搜索卡牌"), autocapitalize: "off", autocorrect: "off" });
 		const chips = h("div", { class: "seg seg-wrap" });
 		const more = h("div", { class: "seg seg-wrap seg-more" });
@@ -376,6 +477,8 @@ App.views.edit = function (args) {
 		function fill() {
 			App.clear(chips);
 			for (const f of FILTERS) chips.appendChild(h("button", { type: "button", class: "seg-item" + (filter === f[0] ? " on" : ""), onclick: function () { filter = f[0]; if (filter !== "Pokemon") { type = ""; stage = ""; } fill(); } }, f[1]));
+			// only what was released lately (about three months back from the newest card): what a new version has added
+			chips.appendChild(h("button", { type: "button", class: "seg-item seg-fresh" + (fresh ? " on" : ""), "aria-pressed": fresh ? "true" : "false", title: T("只看最近三个月发售的卡"), "data-act": "fresh", onclick: function () { fresh = !fresh; fill(); } }, T("新卡")));
 			// with a couple of thousand Pokémon, narrowing by type and stage is how one browses them
 			App.clear(more);
 			more.hidden = filter !== "Pokemon";
@@ -386,12 +489,15 @@ App.views.edit = function (args) {
 			App.clear(results);
 			const q = input.value;
 			const found = core.searchCards(q, function (c) {
+				if (fresh && !core.isFresh(c)) return false;
 				if (filter === "all") return true;
 				if (filter === "Energy") return c.card_type.indexOf("Energy") >= 0;
 				if (c.card_type !== filter) return false;
 				return (!type || c.energy_type === type) && (!stage || c.stage === stage);
 			});
-			if (!q.trim() && filter === "all") { results.appendChild(h("p", { class: "muted", text: T("输入名字，或先选一个类别。共收录 {0} 张卡。", found.length) })); return; }
+			// the newest first, each set in its own order
+			if (fresh) found.sort(function (a, b) { const x = core.data.cards[a], y = core.data.cards[b]; return String(y.release_date || "").localeCompare(String(x.release_date || "")) || String(x.set_code).localeCompare(String(y.set_code)) || String(x.card_index).localeCompare(String(y.card_index)); });
+			if (!q.trim() && filter === "all" && !fresh) { results.appendChild(h("p", { class: "muted", text: T("输入名字，或先选一个类别。共收录 {0} 张卡。", found.length) })); return; }
 			if (!found.length) { results.appendChild(h("p", { class: "muted", text: T("没有找到。没收录的卡，是规则引擎还做不了效果的卡。") })); return; }
 			// several entries can be the same card reprinted in different sets: list one per name + text
 			const seen = new Set();

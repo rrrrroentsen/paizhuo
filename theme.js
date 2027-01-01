@@ -101,7 +101,7 @@ function resolve(choice, systemDark) {
 // ------------------------------------------------------------------ the palette
 // Fixed colours with a meaning of their own (they are fills; their text forms are worked out per look).
 const TEAL = [88, 208, 180], RED = [238, 111, 98], GREEN = [108, 199, 121];
-const LEVELS = [[227, 235, 231], [108, 199, 121], [182, 147, 245], [240, 184, 74]];        // white, green, purple, gold
+const LEVELS = [[227, 235, 231], [108, 199, 121], [182, 147, 245], [240, 184, 74], [255, 126, 172]];        // white, green, purple, gold, rainbow (its text and edges; the dot itself is drawn in all colours)
 const CHIP = [16, 22, 20];                              // the dark chips and banners that stay dark in every look
 // Everything the stylesheet takes from a look, worked out from the background colour and the accent colour.
 //   -> { dark, scheme, color, vars: { "--bg": "#…", … }, info: { text, muted, faint, accText, accFill } }
@@ -135,7 +135,7 @@ function derive(spec) {
 	const accD = tune(acc, CHIP, 4.5, true);
 	const accEdge = contrast(acc, s[1]) < 1.35 ? rgba(pole, 0.35) : "transparent";
 	const tealT = read(TEAL), greenT = read(GREEN), redT = dark ? read([255, 179, 170]) : read([200, 60, 46]);
-	// the four levels as text, and as edges and outlines; "white" turns grey for that, not green
+	// the levels as text, and as edges and outlines; "white" turns grey for that, not green
 	const lvBase = LEVELS.map(function (c, i) { return i === 0 && !dark ? [229, 232, 231] : c; });
 	const lvT = lvBase.map(function (c) { return read(c); });
 	const lvB = lvBase.map(function (c) { return tune(c, surfaces, dark ? 1.6 : 2.2, dark); });

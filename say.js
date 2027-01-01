@@ -19,7 +19,8 @@ if (typeof T === "undefined" && typeof require === "function") require("./i18n.j
 "use strict";
 
 const HAN = /[㐀-鿿]/;
-const KANA = /[぀-ヿ]/;
+// (letters only: the middle dot ・ is in Chinese card names as well - "卡璞・蝶蝶")
+const KANA = /[ぁ-ゖァ-ヺー-ヿ]/;
 const ENERGY = { G: T("草"), R: T("火"), W: T("水"), L: T("雷"), P: T("超"), F: T("斗"), D: T("恶"), M: T("钢"), Y: T("妖"), N: T("龙"), C: T("无") };
 const quote = function (s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); };
 const SEAT_1 = new RegExp(Z("玩家") + "1", "g"), SEAT_2 = new RegExp(Z("玩家") + "2", "g");

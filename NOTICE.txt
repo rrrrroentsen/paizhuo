@@ -31,8 +31,20 @@ At run time core.js changes the behaviour of the translated code in these places
     cards it was written for only);
   * AILegalActionBuilder._collect_energy_subsets looks at no more than ten attached energy cards
     (the original lists every subset, which stops responding with many cards attached);
-  * the computer opponent's choice of action is wrapped for the four levels (lapses for the lower
-    three, a look-ahead for the highest).
+  * the computer opponent's choice of action is wrapped for the five levels (lapses for the lower
+    three; for the fourth a look, on a copy of the table, at what else could be done before the turn
+    ends; for the fifth a search that plays each of a few choices on, on copies of the table, to the
+    end of the other player's next turn, and takes the one that leaves it most likely to win).
+cardfx.js (section 2) adds hooks that the translated code does not have, by wrapping these of its
+methods: PokemonSlot.heal and clear_on_leave_active; GameStateMachine.use_attack,
+_calculate_attack_damage and _discard_expired_tools; EffectProcessor.is_damage_prevented_by_defender_ability,
+get_hp_modifier, get_attack_damage_modifier, prevents_special_status, can_use_ability and
+execute_attack_effect; RuleValidator.get_attack_unusable_reason,
+_allows_first_player_attack_on_first_turn and get_retreat_unusable_reason;
+AbilityBenchImmune.prevents_opponent_attack_damage; GameStateCloner.clone_gsm;
+EffectRegistry.register_pokemon_card. Each leaves the engine's own answer as it is unless one of the
+cards of cardfx.js is involved (the first four levels play the matches of the built-in decks line for
+line as they did before these were added).
 
 2. Card and deck data (cards.json, decks.json, meta.json)
 ----------------------------------------------------------
@@ -40,16 +52,26 @@ Card text data and the 112 bundled tournament deck lists come from the data bund
 (which credits tcg.mik.moe as its source). The twelve preconstructed product decks (six "大师战略卡组",
 the two decks of the "30周年庆典 豪华卡组套装" and the four decks of "对战学院") were entered from public
 card lists (wiki.52poke.com).
-cards.json also holds 1631 cards that are NOT from PtcgDeckAgent (marked "auto"): 1623 Pokémon and 8
-trainer cards of the official Simplified Chinese card list, taken from the dataset named in section 3.
-Their names, numbers and texts are the official ones. Their effects are copies of the effect objects
-PtcgDeckAgent builds for cards with the same text, with the numbers exchanged, or (for a few) classes of
-PtcgDeckAgent chosen by hand; four small effect classes for them are part of core.js. Which card each
+cards.json also holds 1873 cards that are NOT from PtcgDeckAgent (marked "auto"): 1852 Pokémon and 21
+trainer and Special Energy cards of the official Simplified Chinese card list, taken from the dataset
+named in section 3. Their names, numbers and texts are the official ones. Their effects are copies of
+the effect objects PtcgDeckAgent builds for cards with the same text, with the numbers exchanged, or
+(for a few) classes of PtcgDeckAgent chosen by hand; four small effect classes for them are part of
+core.js. For 231 of them (marked "hand": 218 Pokémon, among them 39 with an Ability, and 13 trainer and
+Energy cards, two fossils among them) PtcgDeckAgent has nothing that does what the card says; their
+effects were written for this tool after the cards' texts (cardfx.js) and are not PtcgDeckAgent's.
+They are this tool's reading of those texts, not an official ruling. Which card each
 of these Pokémon evolves from was derived from the species table of PokéAPI
 (https://github.com/PokeAPI/pokeapi, data/v2/csv/pokemon_species.csv, revision
 5787c890a4d0650e4c624bf1d17e5e7286b4500c).
 One of these Pokémon (润水鸭 PROMO21_037) has an attack whose text the official list leaves out on one of the
 card's two printings; the text is taken from the other printing.
+Eleven printings of the official list give the cost or the damage of an attack wrongly or not at all.
+Seven are read as the card's other printings have it (皮卡丘ex 489/SV-P, 奇麒麟ex 471/SV-P, 密勒顿 031/SV-P,
+新叶喵 01 04/09 and 035/SV-P, 洗翠 火暴兽V 191/S-P, 莫鲁贝可 138/S-P); four (two cards: 榛果球 171/SV-P and
+达克莱伊ex 10 07/07) as the English card has it (the card list of TCGdex, section 4). Earlier versions of
+this tool took four of these printings for cards of their own; meta.json ("gone") names the card each
+of them is, and a deck kept in a browser or in a backup with one of them gets that card in its place.
 meta.json also carries two small data files of PtcgDeckAgent that its engine reads at run time
 (card_tag_overrides.json and ucis_registry_v1.json).
 
@@ -57,8 +79,11 @@ meta.json also carries two small data files of PtcgDeckAgent that its engine rea
 -------------------------------------------------
 prints.json lists, for every card, the Simplified Chinese printings found in the public dataset
 "PTCG-CHS-Datasets" (https://github.com/duanxr/PTCG-CHS-Datasets, revision
+5b507fb0ac457efb73f653095c63586ff7124581 of 2026-12-12; up to version 1.11.0 of this tool it was revision
 76c1f5214bcd766a6ae15ef2904fb0adeb4d5a94 of 2026-11-14): collection, number, rarity and the position of
-the picture inside that dataset. NO card image is included in this tool. Pictures are requested by the
+the picture inside that dataset. Between the two revisions the dataset renumbered the pictures of one
+collection; meta.json ("moved") says which became which, so that printings a player chose stay the same
+pictures. NO card image is included in this tool. Pictures are requested by the
 browser at run time from that public dataset, at that same revision (the address can be changed or
 switched off in the settings), and are only kept in the browser's own cache on the device.
 The Chinese name and attack text of one card that PtcgDeckAgent only has in English were taken from the
@@ -79,7 +104,7 @@ symbols in every language (species, HP, type, the cost and damage of each attack
 leaves a choice), for trainer and Energy cards from a table of names made for this tool by hand, each
 line of which is held against the lists below. Nothing in these files was translated by this tool:
 names and texts are the official ones of each language, as the sources below have them. A card that has
-no version in a language (16 cards in English, 34 in Japanese) is shown in Chinese there.
+no version in a language (13 cards in English, 30 in Japanese) is shown in Chinese there.
   * English: the card list of TCGdex - https://github.com/tcgdex/cards-database, revision
     110917524aefd6eee70d40e008e73bf629c227ff, MIT License, Copyright (c) 2021 TCGdex. The wording of
     seven VSTAR Power Abilities that this list leaves out was taken from
@@ -100,8 +125,11 @@ when their site allows it; Japanese ones are only shown.
 
 5. Everything else
 -------------------
-runtime.js (a small stand-in for the Godot built-ins the engine needs), core.js, pilot.js (the general
-play style of the computer opponent), the user interface
+runtime.js (a small stand-in for the Godot built-ins the engine needs), core.js (with the five levels
+of the computer opponent), pilot.js (the general play style of the computer opponent, and the estimate
+of a position that the fifth level goes by: its weights were fitted to matches this tool's own
+opponents played against each other), cardfx.js (the card effects written for this tool, see section
+2), the user interface
 (index.html, app.css, boot.js, ui.js, decks.js, guide.js - the deck guides -, fx.js - the animations
 of the table -, mat.js - the table backgrounds -, tutor.js - the beginner's tutorial and the rules at a
 glance -, theme.js - the looks (colours) -, inspect.js - a card looked at on its own -, battle.js),
@@ -109,8 +137,9 @@ guides.json (the words of the deck guides), sw.js and the icons were written for
 under the same Apache License, Version 2.0. So were the words of the interface in its three languages:
 i18n.js, lang-en.js, lang-ja.js and lang-zh.js, and say.js, which puts what the rules engine says into
 the language in use. The interface is written in Chinese; its English and Japanese (about a thousand
-sentences, and the 771 sentences the engine says during a match) were written for this tool, not by a
-professional translator and not checked by a native speaker; the game's own terms follow the official
+sentences, the 771 sentences the engine says during a match and the 52 of cardfx.js) were written for
+this tool, not by a professional translator and not checked by a native speaker; the game's own terms
+follow the official
 cards and rule books of each language. Of the deck guides, the names of the archetypes, the labels of
 the cards' roles and one sentence about each archetype exist in the three languages; the longer notes
 exist in Chinese only. The English and Japanese names of the built-in decks were made for this tool
@@ -125,6 +154,19 @@ The table backgrounds this tool brings along are drawn by mat.js at run time fro
 no picture file is part of them and nothing in them is taken from anywhere. Pictures a person adds as a
 background of their own stay on that person's device (in the browser's storage) and are not part of this
 tool.
+What 2.0.0 added was written for this tool as well and may be used under the same licence: the aids of the
+table, recordings of finished matches, the analysis of a recording and the positions it leaves, the numbers
+of the records page and of the deck page (in core.js, battle.js, ui.js, decks.js), and league.js - the gym
+challenge and tournaments. The thirteen opponents of the challenge and the players of a tournament are made
+up: their names were invented for this tool, their pictures and the eight badges are drawn by league.js at
+run time from plain shapes and colours, and none of them is taken from, or meant to be, a person, a place or
+a badge of any game, series or film. In English the challenge is called "Dojo challenge" and its last five
+opponents "the Top Four" and "the Champion"; in Japanese "道場チャレンジ", "四天王", "チャンピオン" - the
+words of the games were left aside on purpose.
+The strength of each built-in deck (meta.json, "ratings": one number per deck) was worked out by this tool
+from 1488 matches its own opponents played against each other with those decks (tools/build/build_ratings.js
+in the development files); no results of real tournaments or of other programs were used. It decides the
+tables of a tournament that nobody plays and which decks the last opponents of the challenge get.
 The texts and drawings of the tutorial and of the rules sheet (tutor.js) were written and drawn for this
 tool; they are not taken from the official rule book or from any official tutorial. The rules they state
 are the ones the engine of section 1 applies. The tutorial plays two of the "对战学院" decks of section 2.

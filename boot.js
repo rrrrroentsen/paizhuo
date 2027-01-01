@@ -1,7 +1,7 @@
 // 牌桌 · boot — loads the engine and data with visible progress, then hands over to the interface.
 (function () {
 	"use strict";
-	var VERSION = "1.11.0";
+	var VERSION = "2.0.0";
 	// The language: what was chosen on this device (kept with the other preferences), else English. ?lang=zh in the
 	// address chooses one (the interface keeps it and takes it out of the address when it starts).
 	var LANGS = ["en", "zh", "ja"], lang = "en", asked = "";
@@ -67,6 +67,7 @@
 		["runtime.js", W.runtime],
 		["engine.js", W.engine],
 		["pilot.js", W.core],
+		["cardfx.js", W.core],
 		["core.js", W.core],
 		["ui.js", W.ui],
 		["say.js", W.ui],
@@ -77,6 +78,7 @@
 		["inspect.js", W.ui],
 		["theme.js", W.ui],
 		["tutor.js", W.ui],
+		["league.js", W.ui],
 		["battle.js", W.ui]
 	];
 	// The words of the language in use (for Chinese: only what the rules engine says in English, the interface itself

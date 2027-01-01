@@ -847,7 +847,8 @@ function install(App) {
 		if (m && TS.stepAt !== m.journal.length) { TS.stepAt = m.journal.length; TS.page = 0; }
 		remember();
 	}
-	App.tutor = { start: start, quit: quit, drop: drop, over: over, save: save, tick: tick, status: status,
+	// (what can be done right now, for any match on the table: battle.js shows it under "this turn")
+	App.tutor = { start: start, quit: quit, drop: drop, over: over, save: save, tick: tick, status: status, advice: function (m, pend) { return advise(m, lib(), pend); },
 		reset: function () { App.battleEnd(true); stop(); },
 		// for the tests: what the coach is doing, and "look at the table again now"
 		state: function () { return { mode: TS.mode, page: TS.page, block: TS.block, view: TS.view, tips: TS.tips.slice(), notice: TS.notice }; },

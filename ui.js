@@ -35,6 +35,7 @@ function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return
 const NS = "http://www.w3.org/2000/svg";
 const ICONS = {
 	play: "M6 4.5v15l13-7.5z",
+	pause: "M8 5v14M16 5v14",
 	decks: "M5 6.5h10a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 15 20.5H5A1.5 1.5 0 0 1 3.5 19V8A1.5 1.5 0 0 1 5 6.5zM7.5 4h10A2.5 2.5 0 0 1 20 6.5V17",
 	chart: "M4 20V10m6 10V4m6 16v-7m4 7H2",
 	gear: "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM4 12a8 8 0 0 1 .2-1.7L2.5 9l2-3.4 2 .8a8 8 0 0 1 2.9-1.7L9.8 2.5h4.4l.4 2.2a8 8 0 0 1 2.9 1.7l2-.8 2 3.4-1.7 1.3a8 8 0 0 1 0 3.4l1.7 1.3-2 3.4-2-.8a8 8 0 0 1-2.9 1.7l-.4 2.2H9.8l-.4-2.2a8 8 0 0 1-2.9-1.7l-2 .8-2-3.4 1.7-1.3A8 8 0 0 1 4 12z",
@@ -66,6 +67,9 @@ const ICONS = {
 	cube: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
 	flip: "M4.5 9.5A8 8 0 0 1 19 8.5M19 4v4.5h-4.5M19.5 14.5A8 8 0 0 1 5 15.5M5 20v-4.5h4.5",
 	phone: "M8.5 3.5h7A1.5 1.5 0 0 1 17 5v14a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 19V5a1.5 1.5 0 0 1 1.5-1.5zM10.5 17.5h3",
+	cup: "M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7M10 17h4",
+	shield: "M12 3.5l7 2.5v5.5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6z",
+	lock: "M7.5 11V8a4.5 4.5 0 0 1 9 0v3M5.5 11h13v9.5h-13z",
 };
 function icon(name, cls) {
 	const s = document.createElementNS(NS, "svg");
@@ -477,7 +481,7 @@ function render() {
 	const view = App.views[name](r.args);
 	if (name !== "battle") {
 		const nav = h("nav", { class: "nav" });
-		const tabName = name === "deck" || name === "edit" ? "decks" : (name === "setup" ? "home" : name);
+		const tabName = name === "deck" || name === "edit" ? "decks" : (name === "setup" || name === "gym" || name === "cup" ? "home" : (name === "puzzles" ? "records" : name));
 		for (const t of TABS) nav.appendChild(h("a", { class: "nav-item" + (t[0] === tabName ? " on" : ""), href: "#/" + (t[0] === "home" ? "" : t[0]) }, icon(t[2]), h("span", { text: t[1] })));
 		root.appendChild(nav);
 	}
@@ -517,25 +521,27 @@ App.pilotLabel = function (deckId) { return PILOT_ZH[core.aiPilotKind(deckId)] |
 // what to say about a card that was added from the official card list rather than implemented by the engine's authors
 App.autoNote = function (uid) {
 	const k = core.autoKind(uid);
+	if (k === "written") return T("补录卡：开源项目没有做这张卡，它的效果是这个工具照卡面文字写的，写完逐条在牌桌上对着卡面试过。要是发现和卡面写的不一样，以卡面为准。");
 	if (k === "wired") return T("补录卡：招式效果是照着规则引擎里文字相同的卡接上的（只换了数字）。要是发现和卡面写的不一样，以卡面为准。");
 	if (k === "plain") return T("补录卡：招式没有附带效果，按卡面的数值结算。");
 	if (k === "trainer") return T("补录卡：开源项目没有做这张卡，效果是这个工具照卡面文字接上的。");
 	return "";
 };
 
-// ------------------------------------------------------------------ the four levels and their colours
+// ------------------------------------------------------------------ the levels and their colours
 const LEVELS = [
 	{ n: 1, name: T("白"), word: T("入门"), note: T("常常漏掉该做的事：忘了攻击、忘了用特性和训练家卡，出牌也时常不是最好的那一步。") },
 	{ n: 2, name: T("绿"), word: T("休闲"), note: T("同样会犯迷糊，只是少得多。") },
 	{ n: 3, name: T("紫"), word: T("稳健"), note: T("按这副卡组的打法认真打，偶尔才有一次疏漏。") },
-	{ n: 4, name: T("金"), word: T("认真"), note: T("不犯疏漏；结束回合前会把还能做的事在心里试一遍，能多拿奖赏卡或直接赢就换打法。不偷看你的手牌和牌库。") }
+	{ n: 4, name: T("金"), word: T("认真"), note: T("不犯疏漏；结束回合前会把还能做的事在心里试一遍，能多拿奖赏卡或直接赢就换打法。不偷看你的手牌和牌库。") },
+	{ n: 5, name: T("彩"), word: T("深思"), note: T("不犯疏漏；每做一个决定之前，都把这副卡组的打法想做的事和另外几种做法各试一遍，一直试到你下一个回合打完，哪种局面赢面大就选哪种。它算的是奖赏卡的交换，不只是眼前这一下。不偷看你的手牌和牌库，所以每一步都要想一会儿。") }
 ];
 App.levels = LEVELS;
 App.levelInfo = function (n) { return LEVELS[core.levelOf(n) - 1]; };
 // a small round mark in the level's colour
 App.levelDot = function (n, lit) { return h("i", { class: "lv-dot lv" + n + (lit === false ? " off" : ""), "aria-hidden": "true" }); };
 App.levelChip = function (n, text) { const L = App.levelInfo(n); return h("span", { class: "lv-chip lv" + L.n }, App.levelDot(L.n), text == null ? L.name : text); };
-// the four marks of a deck: lit where the player has won with it against that level
+// the marks of a deck, one for each level: lit where the player has won with it against that level
 App.deckMarks = function (deckId) {
 	const p = core.progress(deckId);
 	const box = h("span", { class: "lv-marks", role: "img", "aria-label": p.top ? T("赢过的档次：{0}", LEVELS.filter((L) => p.wins[L.n - 1] > 0).map((L) => L.name).join(T("、"))) : T("还没有赢过") });
@@ -599,7 +605,8 @@ App.views.home = function () {
 	if (saved) {
 		body.appendChild(h("section", { class: "panel panel-accent" },
 			h("div", { class: "panel-row" },
-				h("div", null, h("h2", { text: T("有一局还没打完") }), h("p", { class: "muted", text: T("{0}  对  {1}", deckName(saved.playerDeck), deckName(saved.aiDeck)) })),
+				h("div", null, h("h2", { text: saved.branch ? T("从录像接着打的一局还没打完") : T("有一局还没打完") }), h("p", { class: "muted", text: saved.branch && saved.names ? T("{0}  对  {1}", saved.names[0], saved.names[1]) : T("{0}  对  {1}", deckName(saved.playerDeck), deckName(saved.aiDeck)) }),
+					saved.mode && App.leagueSaved && App.leagueSaved(saved.mode) ? h("p", { class: "muted small lg-saved", text: App.leagueSaved(saved.mode) }) : null),
 				h("div", { class: "btn-col" },
 					h("button", { type: "button", class: "btn btn-primary", onclick: function () { App.resumeMatch(); } }, icon("play"), T("继续")),
 					h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: function () { App.confirm(T("放弃这一局？不会记入战绩。"), T("放弃"), true).then(function (ok) { if (ok) { App.dropSavedMatch(); render(); } }); } }, T("放弃"))))));
@@ -645,6 +652,7 @@ App.views.home = function () {
 		if (saved) App.confirm(T("开新的一局会放弃还没打完的那一局。"), T("开新局"), true).then(function (ok) { if (ok) go(); }); else go();
 	} }, icon("play"), T("开始对战")));
 	body.appendChild(start);
+	if (App.leagueCard) body.appendChild(App.leagueCard());             // the gym challenge and tournaments (2.0.0)
 	if (lesson && !newHere && !lesson.going) body.appendChild(App.tutorCard("home", render));
 
 	const recs = core.records().slice(0, 5);
@@ -657,11 +665,14 @@ App.views.home = function () {
 };
 function recordList(recs) {
 	const ul = h("ul", { class: "rec-list" });
+	const have = new Set(core.recList().map(function (x) { return x.id; }));          // the matches that have a recording (2.0.0)
 	for (const r of recs) {
-		ul.appendChild(h("li", { class: "rec " + (r.win ? "win" : "lose") },
+		const play = r.rid && have.has(r.rid) ? h("button", { type: "button", class: "btn-icon rec-play", "data-rec": String(r.rid), "aria-label": T("回看这一局"), title: T("回看这一局"), onclick: function () { App.reviewOpen(String(r.rid)); } }, icon("play")) : null;
+		ul.appendChild(h("li", { class: "rec " + (r.win ? "win" : "lose") + (play ? " has-play" : "") },
 			h("span", { class: "rec-res", text: r.win ? T("胜") : T("负") }),
 			h("span", { class: "rec-main" }, h("b", { text: r.meName }), h("i", { text: T(" 对 ") }), h("span", { text: r.aiName })),
-			h("span", { class: "rec-sub" }, App.levelChip(core.recordLevel(r)), T("{0} · {1} 回合{2}", fmtDate(r.t), r.turns, recordReason(r) ? " · " + recordReason(r) : ""))));
+			h("span", { class: "rec-sub" }, App.levelChip(core.recordLevel(r)), T("{0} · {1} 回合{2}", fmtDate(r.t), r.turns, recordReason(r) ? " · " + recordReason(r) : "")),
+			play));
 	}
 	return ul;
 }
@@ -671,7 +682,7 @@ App.views.records = function () {
 	const recs = core.records();
 	const main = page(T("战绩"), { sub: recs.length ? T("共 {0} 局", recs.length) : "" });
 	const body = main.body;
-	if (!recs.length) { body.appendChild(h("section", { class: "panel" }, h("p", { class: "muted", text: T("打完一局后，结果会记在这里。") }))); return main; }
+	if (!recs.length) { body.appendChild(h("section", { class: "panel" }, h("p", { class: "muted", text: T("打完一局后，结果会记在这里。") }))); if (core.puzzles().length) body.appendChild(puzzlePanel()); return main; }
 	const wins = recs.filter((r) => r.win).length;
 	body.appendChild(h("section", { class: "panel stats" },
 		h("div", { class: "stat" }, h("b", { text: String(recs.length) }), h("span", { text: T("对局") })),
@@ -692,9 +703,98 @@ App.views.records = function () {
 	const tb = h("tbody");
 	for (const [k, e] of Array.from(by.entries()).sort((a, b) => b[1].n - a[1].n)) tb.appendChild(h("tr", null, h("td", { text: k }), h("td", null, App.deckMarks(e.id)), h("td", { class: "num", text: String(e.n) }), h("td", { class: "num", text: String(e.w) }), h("td", { class: "num", text: Math.round(e.w / e.n * 100) + "%" })));
 	table.appendChild(tb);
-	body.appendChild(h("section", { class: "panel" }, h("h2", { text: T("按卡组") }), h("div", { class: "tbl-wrap" }, table), h("p", { class: "muted small", text: T("四个圆点是这副卡组赢过的档次：白、绿、紫、金。清空战绩不会熄灭已经点亮的颜色。") })));
+	body.appendChild(h("section", { class: "panel" }, h("h2", { text: T("按卡组") }), h("div", { class: "tbl-wrap" }, table), h("p", { class: "muted small", text: T("五个圆点是这副卡组赢过的档次：白、绿、紫、金、彩。清空战绩不会熄灭已经点亮的颜色。") })));
+	body.appendChild(heatPanel(core.stats(recs)));
+	const kept = core.recList().length;
+	body.appendChild(puzzlePanel());
 	body.appendChild(h("section", { class: "panel" }, h("div", { class: "panel-row" }, h("h2", { text: T("全部对局") }),
-		h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: function () { App.confirm(T("清空全部战绩？这一步不能撤销。"), T("清空"), true).then(function (ok) { if (ok) { core.store.set("records", []); render(); } }); } }, T("清空"))), recordList(recs)));
+		h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: function () { App.confirm(kept ? T("清空全部战绩？录像也会一起删掉。这一步不能撤销。") : T("清空全部战绩？这一步不能撤销。"), T("清空"), true).then(function (ok) { if (ok) { core.store.set("records", []); core.recClear().then(render, render); } }); } }, T("清空"))),
+		// every match is kept as a recording since 2.0.0: the newest REC_KEEP of them
+		h("p", { class: "muted small rec-note", "data-recs": String(kept), text: kept ? T("带 ▶ 的对局存着录像（现在 {0} 局，最多留最近 {1} 局）：可以一步一步回看，也可以从任意一步接着打。", kept, core.REC_KEEP) : T("从这一版起，打完的对局会存下录像：可以一步一步回看，也可以从任意一步接着打。") }),
+		recordList(recs)));
+	return main;
+};
+
+// ------------------------------------------------------------------ the records as heat maps (2.0.0)
+// Counted by core.stats(): my decks against the opponent's levels, my decks against the opponent's decks, and the
+// last twelve weeks as a calendar. The colour of a cell says how its matches went - green: more won, red: more
+// lost, the deeper the more one-sided - the number is the share of wins, the small one how many matches it stands for.
+let heatView = "levels";
+function heatCell(c, label) {
+	if (!c || !c.n) return h("td", { class: "heat none", "aria-label": T("{0}：没有对局", label) }, "·");
+	const p = c.w / c.n, a = 0.1 + Math.abs(p - 0.5) * 0.9, said = T("{0} 胜 / {1} 局", c.w, c.n);
+	const td = h("td", { class: "heat", "data-n": String(c.n), "data-w": String(c.w), title: said, "aria-label": label + T("：") + said }, h("b", { text: Math.round(p * 100) + "%" }), h("small", { text: String(c.n) }));
+	td.style.background = (p >= 0.5 ? "rgba(108, 199, 121, " : "rgba(238, 111, 98, ") + a.toFixed(2) + ")";
+	return td;
+}
+function calendarEl(st) {
+	const cols = core.calendar(st, 12), max = Math.max.apply(null, [1].concat([].concat.apply([], cols).map(function (d) { return d.n; })));
+	const grid = h("div", { class: "cal", role: "group", "aria-label": T("最近 12 周，每天打了几局") });
+	const say = h("p", { class: "muted small cal-say", "aria-live": "polite", text: T("点一天，看那天打了几局。") });
+	for (const col of cols) {
+		const c = h("div", { class: "cal-col" });
+		for (const d of col) {
+			const cell = h("button", { type: "button", class: "cal-day" + (d.later ? " later" : "") + (d.n ? " has" : ""), "data-day": d.key, "data-n": String(d.n), disabled: d.later ? true : null, "aria-label": d.key,
+				onclick: function () { say.textContent = d.n ? T("{0}：{1} 局，{2} 胜", d.key, d.n, d.w) : T("{0}：没有对局", d.key); } }, h("i"));
+			if (d.n) cell.firstChild.style.opacity = (0.3 + 0.7 * d.n / max).toFixed(2);
+			c.appendChild(cell);
+		}
+		grid.appendChild(c);
+	}
+	return h("div", { class: "cal-wrap" }, grid, say, h("p", { class: "muted small", text: T("一列是一周（周一在上），最右边一列是这一周。颜色越深，那天打得越多。") }));
+}
+function heatPanel(st) {
+	const sec = h("section", { class: "panel panel-heat" }), box = h("div", { class: "heat-box" });
+	const seg = h("div", { class: "seg", role: "radiogroup", "aria-label": T("热图") });
+	const share = function (c) { return c.n ? T("{0} 局，赢了 {1}%", c.n, Math.round(c.w / c.n * 100)) : T("还没有打过"); };
+	function fill() {
+		clear(box);
+		sec.setAttribute("data-view", heatView);
+		for (const b of Array.from(seg.children)) { const on = b.getAttribute("data-heat") === heatView; b.classList.toggle("on", on); b.setAttribute("aria-checked", on ? "true" : "false"); }
+		if (heatView === "days") { box.appendChild(calendarEl(st)); return; }
+		const byLevel = heatView === "levels";
+		const cols = byLevel ? LEVELS.map(function (L) { return { key: L.n - 1, head: App.levelChip(L.n), label: L.name }; }) : st.theirs.slice(0, 6).map(function (a) { return { key: a.name, head: h("span", { class: "heat-col", text: a.name }), label: shown(a.name) }; });
+		const tbl = h("table", { class: "tbl heat-tbl " + (byLevel ? "by-levels" : "by-decks") }, h("thead", null, h("tr", null, h("th", { text: T("我用的卡组") }), cols.map(function (c) { return h("th", { class: "num" }, c.head); }))));
+		const tb = h("tbody");
+		for (const m of st.mine.slice(0, 8)) tb.appendChild(h("tr", { "data-deck": m.name }, h("th", { scope: "row" }, h("span", { class: "heat-name", text: m.name })), cols.map(function (c) { return heatCell(byLevel ? m.levels[c.key] : m.vs[c.key], shown(m.name) + " · " + c.label); })));
+		tbl.appendChild(tb);
+		box.appendChild(h("div", { class: "tbl-wrap" }, tbl));
+		box.appendChild(h("p", { class: "muted small", text: byLevel ? T("每一格是这副卡组对这一档电脑的胜率，小字是局数。绿色是赢得多，红色是输得多，颜色越深越一边倒。") : T("每一格是这副卡组对这副对手卡组的胜率，小字是局数。只列打得最多的几副。") }));
+	}
+	for (const o of [["levels", T("对手水平")], ["decks", T("对手卡组")], ["days", T("日历")]]) seg.appendChild(h("button", { type: "button", class: "seg-item", role: "radio", "data-heat": o[0], onclick: function () { heatView = o[0]; fill(); } }, o[1]));
+	sec.appendChild(h("div", { class: "panel-row" }, h("h2", { text: T("热图") }), seg));
+	sec.appendChild(h("p", { class: "heat-line small", "data-first": st.first.w + "/" + st.first.n, "data-second": st.second.w + "/" + st.second.n, "data-streak": st.streak.now + "/" + st.streak.best },
+		T("先攻 {0} · 后攻 {1} · 最长连胜 {2} 局，现在连胜 {3} 局", share(st.first), share(st.second), st.streak.best, st.streak.now)));
+	sec.appendChild(box);
+	fill();
+	return sec;
+}
+
+// ------------------------------------------------------------------ positions to be played again (2.0.0)
+// On the records page: how many there are, and the way to them.
+function puzzlePanel() {
+	const list = core.puzzles(), open = list.filter(function (p) { return !p.solved; }).length;
+	return h("section", { class: "panel panel-puzzles", "data-puzzles": String(list.length) }, h("div", { class: "panel-row" },
+		h("div", null, h("h2", { text: T("错题本") }), h("p", { class: "muted small", text: list.length ? T("{0} 道残局，{1} 道还没解出来", list.length, open) : T("打完一局点「分析这一局」：当回合能赢却没赢的回合，会变成残局放到这里。") })),
+		list.length ? h("a", { class: "btn btn-plain btn-sm", href: "#/puzzles" }, icon("target"), T("打开")) : null));
+}
+App.views.puzzles = function () {
+	const list = core.puzzles();
+	const main = page(T("错题本"), { back: "records", sub: list.length ? T("共 {0} 道", list.length) : "" });
+	const body = main.body;
+	body.appendChild(h("section", { class: "panel" }, h("p", { class: "muted", text: T("每一道都是你自己的对局里的一个回合：当时有一条能直接赢的走法，而那一局没有在那个回合赢下来。牌桌会摆回那一刻，目标是在这个回合里赢。残局不记入战绩，也不点亮颜色。") })));
+	if (!list.length) { body.appendChild(h("section", { class: "panel" }, h("p", { class: "muted", text: T("现在还没有残局。打完一局后点「分析这一局」，找到的回合会自动放到这里。") }))); return main; }
+	const ul = h("ul", { class: "pz-list" });
+	for (const p of list) {
+		ul.appendChild(h("li", { class: "pz" + (p.solved ? " solved" : ""), "data-puzzle": p.id },
+			h("span", { class: "pz-mark" }, p.solved ? icon("check") : icon("target")),
+			h("span", { class: "pz-main" }, h("b", { text: T("第 {0} 回合", p.turn) }), h("span", { text: T("{0}  对  {1}", p.names[0], p.names[1]) })),
+			h("span", { class: "pz-sub" }, App.levelChip(p.level), T("{0} · 试过 {1} 次，解出 {2} 次", fmtDate(p.t), p.tries, p.solved)),
+			h("button", { type: "button", class: "btn btn-primary btn-sm pz-go", "data-act": "pz-open", onclick: function () { App.puzzleOpen(p.id); } }, p.tries ? T("再打") : T("开始")),
+			h("button", { type: "button", class: "btn-icon pz-del", "aria-label": T("删掉这道残局"), title: T("删掉这道残局"), onclick: function () { core.puzzleDrop(p.id).then(render, render); } }, icon("trash"))));
+	}
+	body.appendChild(h("section", { class: "panel" }, h("div", { class: "panel-row" }, h("h2", { text: T("全部残局") }),
+		h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: function () { App.confirm(T("清空错题本？这一步不能撤销。"), T("清空"), true).then(function (ok) { if (ok) core.puzzleClear().then(render, render); }); } }, T("清空"))), ul));
 	return main;
 };
 
@@ -814,6 +914,8 @@ App.views.settings = function () {
 	body.appendChild(h("section", { class: "panel" }, h("h2", { text: T("对战") }),
 		h("label", { class: "row" }, h("span", { class: "row-text" }, h("b", { text: T("动画") }), h("small", { text: T("对手出的牌先在中间放大亮一下，再飞到它去的位置；攻击、伤害、昏厥、抽牌、拿奖赏卡都有动作。对手回合里点一下牌桌，可以跳过正在播的这一段。") })), animInput),
 		seg(T("对手出牌和动画的速度"), "aiSpeed", [[0, T("慢")], [1, T("正常")], [2, T("快")]]),
+		toggle(T("对战提示"), T("能用的招式预计能击倒对手的战斗宝可梦时，在牌桌上标出来；点开一只宝可梦，会写出它的招式还差什么能量。"), "aids"),
+		toggle(T("选卡时把同样的卡叠在一起"), T("从牌库、弃牌区里选卡时，同一张卡只占一格，角上写着张数；卡多的时候可以按类别筛。"), "stack"),
 		toggle(T("结束回合前先确认"), T("还能用招式却点了「结束回合」时，会多问一句。"), "confirmEnd"),
 		toggle(T("轮到我时震动提示"), T("仅部分安卓浏览器支持。"), "vibrate")));
 
@@ -834,7 +936,7 @@ App.views.settings = function () {
 		h("p", { text: T("牌桌 {0} · 个人自用的对战练习工具。", App.version) }),
 		h("p", { class: "muted small", text: T("规则引擎、卡牌效果和电脑对手移植自开源项目 PtcgDeckAgent（Apache-2.0），界面为本工具另行制作。卡牌文字数据来自该项目；各版本卡图与编号信息来自公开的简体中文卡牌数据集，仅在运行时载入，不随工具分发，仅供个人学习使用。") }),
 		h("p", { class: "muted small", text: T("本工具为非官方的爱好者作品，与宝可梦公司、任天堂、Creatures、GAME FREAK 无关，卡牌名称与图像的权利归各自权利人所有。") }),
-		h("p", { class: "muted small", text: T("收录：{0} 张卡{1}，{2} 副卡组，{3} 个卡面版本。", Object.keys(core.data.cards).length, core.data.meta.auto ? T("（开源项目实现的 {0} 张，按官方卡表补录的宝可梦 {1} 张）", core.data.meta.auto.base_cards, core.data.meta.auto.count) : "", core.listDecks().length, core.data.meta.stats.prints) })));
+		h("p", { class: "muted small", text: T("收录：{0} 张卡{1}，{2} 副卡组，{3} 个卡面版本。", Object.keys(core.data.cards).length, core.data.meta.auto ? T("（开源项目实现的 {0} 张，按官方卡表补录的 {1} 张，其中 {2} 张的效果是照卡面写的）", core.data.meta.auto.base_cards, core.data.meta.auto.count, core.data.meta.auto.hand || 0) : "", core.listDecks().length, core.data.meta.stats.prints) })));
 	return main;
 };
 function exportBackup() {
@@ -846,7 +948,8 @@ function exportBackup() {
 	// (So does the picture the player added as the back of the cards.)
 	const pics = App.mat && base.mat ? base.mat.imgs.length : 0;
 	const ownBack = !!(App.inspect && base.back && base.back.pic);
-	let fileText = text, file = null, ready = !pics && !ownBack;
+	const recs = core.recList().length;                             // the recordings (2.0.0): into the file only, like the pictures
+	let fileText = text, file = null, ready = !pics && !ownBack && !recs;
 	const makeFile = function () { try { file = new File([fileText], name, { type: "application/json" }); } catch (e) { file = null; } };
 	const area = h("textarea", { class: "input area", readonly: true, rows: "6" });
 	area.value = text;
@@ -864,12 +967,14 @@ function exportBackup() {
 	};
 	const s = App.sheet({ title: T("导出备份"), body: [h("p", { class: "muted", text: T("把这份备份存到「文件」或发给自己。导入时选这个文件，或把下面的文字整段粘贴回来。") }),
 		pics ? h("p", { class: "muted small backup-pics", text: T("你上传的 {0} 张背景图{1}只放在文件里；下面的文字里没有图片，用文字恢复时那几张图要重新上传。", pics, ownBack ? T("和卡背图片") : "") })
-			: (ownBack ? h("p", { class: "muted small backup-pics", text: T("你上传的卡背图片只放在文件里；下面的文字里没有图片，用文字恢复时那张图要重新上传。") }) : null), area], buttons: buttons() });
+			: (ownBack ? h("p", { class: "muted small backup-pics", text: T("你上传的卡背图片只放在文件里；下面的文字里没有图片，用文字恢复时那张图要重新上传。") }) : null),
+		recs ? h("p", { class: "muted small backup-recs", text: T("{0} 局对局的录像也只放在文件里；用文字恢复时，战绩都在，录像没有。", recs) }) : null, area], buttons: buttons() });
 	if (ready) makeFile();
-	else Promise.all([pics ? App.mat.backupImages().catch(function () { return null; }) : null, ownBack ? App.inspect.backupImage() : ""]).then(function (got) {
+	else Promise.all([pics ? App.mat.backupImages().catch(function () { return null; }) : null, ownBack ? App.inspect.backupImage().catch(function () { return ""; }) : "", recs ? core.recExport().catch(function () { return null; }) : null]).then(function (got) {
 		const more = {};
 		if (got[0]) more.matImages = got[0];
 		if (got[1]) more.backImage = got[1];
+		if (got[2] && got[2].list.length) more.recordings = got[2];
 		fileText = JSON.stringify(Object.assign({}, base, more));
 	}, function () { /* the file then carries no pictures */ }).then(function () { ready = true; makeFile(); if (!s.closed) s.setButtons(buttons()); });
 	return s;
@@ -901,17 +1006,68 @@ function importBackup() {
 			try { r = core.importBackup(obj, mode); } catch (e) { App.toast(String(e.message || e), 3000, "bad"); return; }
 			if (App.look) App.look.apply();                       // a backup that replaces the settings brings its look along
 			s.close();
+			let recsIn = 0;
 			const tell = function (back) {
 				const here = new Set(core.mats().imgs.map(function (im) { return im.id; }));
 				const n = obj.matImages && typeof obj.matImages === "object" ? Object.keys(obj.matImages).filter(function (id) { return here.has(id); }).length : 0;
-				App.toast(T("已导入 {0} 副卡组、{1} 条战绩{2}{3}{4}", r.decks, r.records, r.notes ? T("、{0} 份卡组笔记", r.notes) : "", n ? T("、{0} 张背景图", n) : "", back === true && r.back ? T("、卡背图片") : ""), 3000);
+				App.toast(T("已导入 {0} 副卡组、{1} 条战绩{2}{3}{4}{5}", r.decks, r.records, r.notes ? T("、{0} 份卡组笔记", r.notes) : "", n ? T("、{0} 张背景图", n) : "", back === true && r.back ? T("、卡背图片") : "", recsIn ? T("、{0} 局录像", recsIn) : ""), 3000);
 				render();
 			};
 			// The player's pictures are put back after the rest (they are opened and saved one by one): the backgrounds
 			// of the table first, then the back of the cards - replacing empties the place both are kept in.
 			const backToo = function () { if (App.inspect) App.inspect.restoreImage(obj).then(tell, function () { tell(false); }); else tell(false); };
-			if (App.mat) App.mat.restoreImages(obj, mode).then(backToo, backToo); else backToo();
+			const picsToo = function () { if (App.mat) App.mat.restoreImages(obj, mode).then(backToo, backToo); else backToo(); };
+			// the recordings first (replacing: the ones of this device go with its records)
+			(mode === "replace" ? core.recClear() : Promise.resolve()).then(function () { return obj.recordings ? core.recImport(obj.recordings) : 0; }).then(function (k) { recsIn = k || 0; }, function () { recsIn = 0; }).then(picsToo);
 		} }] });
+}
+
+// ------------------------------------------------------------------ where the recordings are kept
+// The store for larger things core.js asks for (put / get / has / del / keys / clear, each a promise), in the
+// browser's cache storage under a name of this tool's own - where the player's pictures are kept too (mat.js),
+// and for the same reasons: there is room, and the small store for settings is left alone. The addresses are only
+// names: nothing is ever requested from them. What cannot be stored (private browsing, no room) stays in memory
+// until the page is closed, and put() answers false.
+function cacheBlobs(name) {
+	const mem = new Map();
+	const urlOf = function (k) { return location.origin + "/" + name + "/" + k; };
+	const openStore = function (make) {
+		const cs = window.caches;
+		if (!cs || typeof cs.open !== "function") return Promise.reject(new Error("no store"));
+		if (make || typeof cs.has !== "function") return cs.open(name);
+		return cs.has(name).then(function (there) { return there ? cs.open(name) : null; });
+	};
+	return {
+		persistent: !!window.caches,
+		put: function (k, text) {
+			return openStore(true).then(function (c) { return c.put(urlOf(k), new Response(String(text), { headers: { "content-type": "application/json" } })); })
+				.then(function () { mem.delete(k); return true; }, function () { mem.set(k, String(text)); return false; });
+		},
+		get: function (k) {
+			if (mem.has(k)) return Promise.resolve(mem.get(k));
+			return openStore().then(function (c) { return c ? c.match(urlOf(k)) : null; }).then(function (r) { return r ? r.text() : null; }).catch(function () { return null; });
+		},
+		has: function (k) {
+			if (mem.has(k)) return Promise.resolve(true);
+			return openStore().then(function (c) { return c ? c.match(urlOf(k)) : null; }).then(function (r) { return !!r; }).catch(function () { return false; });
+		},
+		del: function (k) {
+			const had = mem.delete(k);
+			return openStore().then(function (c) { return c ? c.delete(urlOf(k)) : false; }).then(function (ok) { return ok || had; }, function () { return had; });
+		},
+		keys: function () {
+			const pre = "/" + name + "/";
+			return openStore().then(function (c) { return c ? c.keys() : []; }).then(function (reqs) {
+				const out = new Set(mem.keys());
+				for (const q of reqs) { const p = new URL(q.url).pathname; if (p.indexOf(pre) === 0) out.add(decodeURIComponent(p.slice(pre.length))); }
+				return Array.from(out);
+			}).catch(function () { return Array.from(mem.keys()); });
+		},
+		clear: function () {
+			mem.clear();
+			return window.caches && typeof window.caches.delete === "function" ? window.caches.delete(name).then(function () { return true; }, function () { return false; }) : Promise.resolve(true);
+		},
+	};
 }
 
 // ------------------------------------------------------------------ start
@@ -924,7 +1080,7 @@ App.start = function (o) {
 	App.GD = o.GD; App.PTCG = o.PTCG; App.version = o.version;
 	let storage = null;
 	try { storage = window.localStorage; } catch (e) { storage = null; }
-	core = App.core = o.PTCG.create({ GD: o.GD, data: o.data, storage: storage });
+	core = App.core = o.PTCG.create({ GD: o.GD, data: o.data, storage: storage, blobs: cacheBlobs("ptcgtable-rec") });
 	shown = core.zhText;
 	T.map = core.zhText;                                   // names and engine sentences inside translated sentences
 	if (App.initSay) App.initSay(core);                    // what the engine says, in the language in use (say.js)
@@ -935,6 +1091,7 @@ App.start = function (o) {
 	if (App.initMat) App.initMat(core);
 	if (App.initInspect) App.initInspect(core);
 	if (App.initTutor) App.initTutor(core);
+	if (App.initLeague) App.initLeague(core);
 	if (App.initBattle) App.initBattle(core);
 	const p = core.prefs();
 	if (p.confirmEnd === undefined) core.setPrefs({ confirmEnd: true });

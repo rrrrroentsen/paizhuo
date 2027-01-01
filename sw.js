@@ -1,11 +1,11 @@
 // 牌桌 · service worker: keeps the app usable offline and remembers card pictures already seen.
 "use strict";
-const VERSION = "1.11.0";
+const VERSION = "2.0.0";
 const SHELL = "ptcgtable-shell-" + VERSION;
 const IMG = "ptcgtable-img";
 const IMG_MAX = 300;                       // pictures kept on the device (about 0.3 MB each)
 // Every language's words and cards are kept, so that the language can be changed without a connection.
-const FILES = ["./", "index.html", "app.css", "boot.js", "i18n.js", "lang-en.js", "lang-ja.js", "lang-zh.js", "runtime.js", "engine.js", "pilot.js", "core.js", "ui.js", "say.js", "decks.js", "guide.js", "fx.js", "mat.js", "inspect.js", "theme.js", "tutor.js", "battle.js",
+const FILES = ["./", "index.html", "app.css", "boot.js", "i18n.js", "lang-en.js", "lang-ja.js", "lang-zh.js", "runtime.js", "engine.js", "pilot.js", "cardfx.js", "core.js", "ui.js", "say.js", "decks.js", "guide.js", "fx.js", "mat.js", "inspect.js", "theme.js", "tutor.js", "league.js", "battle.js",
 	"cards.json", "cards-en.json", "cards-ja.json", "decks.json", "prints.json", "meta.json", "guides.json", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-180.png"];
 const SCOPE = new URL("./", self.location.href).pathname;
 

@@ -36,11 +36,14 @@ const T = {
 	hurts: /对手.{0,40}(放于弃牌区|放回对手的|放回牌库|放于放逐区)/,
 	evolve: /进行进化|使其进化/,
 	toBench: /将这张卡牌放于备战区/,
+	fossil: /这张卡牌，?可以作为HP为「?\d+」?的.{0,12}【基础】宝可梦，?放于场上/,
 	both: /双方/,
 	anyTimes: /可以使用任意次|可使用任意次/,
-	oppFirst: /^对手/
+	oppFirst: /^对手/,
+	oppRefresh: /对手将其手牌全部放回牌库并重洗牌库。然后，?对手从牌库上方抽取(\d+)张/
 };
 function trainerClass(text) {
+	if (T.fossil.test(text)) return "fossil";                              // an Item that lies on the Bench as a Basic Pokémon
 	if (T.selfLeave.test(text) || T.selfMill.test(text)) return "never";
 	if (T.gust.test(text)) return "gust";
 	if (T.refresh.test(text) && !T.oppFirst.test(text)) return "refresh";
@@ -60,6 +63,7 @@ function trainerClass(text) {
 }
 function abilityClass(text) {
 	if (T.selfKO.test(text) || T.selfLeave.test(text) || T.selfMill.test(text)) return "never";
+	if (T.oppRefresh.test(text)) return "oppRefresh";                      // the opponent gets a new, smaller hand
 	if (T.gust.test(text)) return "gust";
 	if (T.switchOwn.test(text)) return "switch";
 	if (T.refresh.test(text)) return "refresh";
@@ -74,6 +78,21 @@ function abilityClass(text) {
 	if (T.status.test(text)) return T.both.test(text) ? "never" : "status";
 	if (T.toBench.test(text)) return "bench";
 	return "never";
+}
+
+// e to the power of x from additions, multiplications and divisions only. Those come out the same in every
+// JavaScript engine; Math.exp may differ in its last digit from one browser to the next, and what the fifth level
+// makes of a table must not: the same match is the same match everywhere.
+function expo(x) {
+	if (!(x < 700)) return x !== x ? 1 : 1.0142320547350045e304;
+	if (x < -700) return 0;
+	const LN2 = 0.6931471805599453;
+	const k = Math.round(x / LN2), r = x - k * LN2;
+	let term = 1, sum = 1;
+	for (let i = 1; i <= 20; i++) { term = term * r / i; sum += term; }
+	const f = k >= 0 ? 2 : 0.5;
+	for (let i = 0, n = Math.abs(k); i < n; i++) sum *= f;
+	return sum;
 }
 
 function create(GD) {
@@ -376,6 +395,7 @@ function create(GD) {
 				case "ping": return DO + 85;
 				case "hurts": return DO + 31;
 				case "bench": return list(me.bench).length < 4 ? DO + 95 : NEVER;
+				case "oppRefresh": { const m = T.oppRefresh.exec(text); return m && list(opp.hand).length >= Number(m[1]) + 2 ? DO + 60 : NEVER; }      // only when it costs them cards
 				default: return NEVER;
 			}
 		}
@@ -383,7 +403,10 @@ function create(GD) {
 			const d = dataOf(get(action, "card", null));
 			if (!d) return NEVER;
 			const text = textOf(d).replace(/\s+/g, "");
-			return this.byClass(this.classOf("t", text), me, opp, typeOf(d) === "Supporter", null, text);
+			const cls = this.classOf("t", text);
+			// a fossil: worth a place on the Bench when the deck has something that evolves from it
+			if (cls === "fossil") return list(me.bench).length < 4 && this.evolutionsOf(me, str(d.name)).length > 0 ? DO + 110 : NEVER;
+			return this.byClass(cls, me, opp, typeOf(d) === "Supporter", null, text);
 		}
 		scoreAbility(action, me, opp) {
 			const src = get(action, "source_slot", null);
@@ -540,6 +563,54 @@ function create(GD) {
 			const side = (p) => field(p).reduce((sum, s) => sum + remaining(s) / 10 + this.energyOn(s).length * 8 + Math.max(this.ready(s), 0) / 5, 0) - list(p.prizes).length * 60;
 			return side(gs.players[pi]) - side(gs.players[1 - pi]);
 		}
+		// What position() looks at: the table as numbers, seen by the player who is about to move (pi). The weight of
+		// each was fitted on games the play styles played against themselves (tools/ai/evaldata.js, tools/ai/fit.py).
+		features(gsm, pi) {
+			const gs = gsm.game_state;
+			this.see(gsm, pi);
+			const side = (p) => {
+				const slots = field(p), a = p.active_pokemon && p.active_pokemon.get_top_card() ? p.active_pokemon : null;
+				const o = { left: list(p.prizes).length, hp: 0, n: slots.length, energy: 0, ready: a ? this.ready(a) : -1, benchReady: 0, evolved: 0, multi: 0,
+					hand: list(p.hand).length, deck: list(p.deck).length, a: a, frac: a ? remaining(a) / Math.max(1, Number(a.get_max_hp()) || 1) : 0 };
+				for (const s of slots) {
+					o.hp += remaining(s); o.energy += this.energyOn(s).length;
+					if (s !== a) o.benchReady = Math.max(o.benchReady, this.ready(s));
+					const d = dataOf(s);
+					if (d && str(d.stage) !== "Basic") o.evolved++;
+					if (prizeOf(s) > 1) o.multi++;
+				}
+				return o;
+			};
+			// could x's Active Pokémon knock out y's with what it has attached? -> the Prize cards that would bring (0: no)
+			const hits = (x, y) => {
+				if (!x.a || !y.a || x.ready <= 0) return 0;
+				const xd = dataOf(x.a), yd = dataOf(y.a);
+				let dmg = x.ready;
+				if (xd && yd && str(yd.weakness_energy) && str(yd.weakness_energy) === str(xd.energy_type)) dmg *= 2;
+				if (xd && yd && str(yd.resistance_energy) && str(yd.resistance_energy) === str(xd.energy_type)) dmg -= 30;
+				return dmg >= remaining(y.a) ? prizeOf(y.a) : 0;
+			};
+			const m = side(gs.players[pi]), o = side(gs.players[1 - pi]);
+			const sq = (left) => (6 - left) * (6 - left) / 36;
+			return [1,
+				o.left - m.left, sq(m.left) - sq(o.left),
+				(m.hp - o.hp) / 100, m.n - o.n, m.energy - o.energy,
+				(Math.max(m.ready, 0) - Math.max(o.ready, 0)) / 100, (m.ready >= 0 ? 1 : 0) - (o.ready >= 0 ? 1 : 0), (Math.max(m.benchReady, 0) - Math.max(o.benchReady, 0)) / 100,
+				(Math.min(m.hand, 10) - Math.min(o.hand, 10)) / 10, (Math.min(m.deck, 8) - Math.min(o.deck, 8)) / 8,
+				hits(m, o), hits(o, m), m.frac - o.frac, m.evolved - o.evolved, m.multi - o.multi, (o.n <= 1 ? 1 : 0) - (m.n <= 1 ? 1 : 0)];
+		}
+		// How the table stands for player pi: the chance that pi wins from here, between 0 and 1 (the highest level of
+		// the computer opponent compares the tables its lines of play lead to, core.js). w: the fitted weights.
+		position(gsm, pi, w) {
+			const gs = gsm.game_state;
+			if (gs.is_game_over()) return Number(gs.winner_index) === pi ? 1 : 0;
+			const mover = Number(gs.current_player_index);
+			const f = this.features(gsm, mover);
+			let z = 0;
+			for (let i = 0; i < f.length; i++) z += (w[i] || 0) * f[i];
+			const p = 1 / (1 + expo(-z));
+			return mover === pi ? p : 1 - p;
+		}
 	}
 	// Nothing in here may stop a game: a question this style cannot answer gets the plainest answer instead.
 	const safe = {
@@ -562,7 +633,7 @@ function create(GD) {
 			catch (e) { if (errors.length < 20) errors.push(name + ": " + (e && e.message ? e.message : e)); return safe[name](this, arguments); }
 		};
 	}
-	return { GeneralPilot: GeneralPilot, trainerClass: trainerClass, abilityClass: abilityClass, gap: gap, errors: errors };
+	return { GeneralPilot: GeneralPilot, trainerClass: trainerClass, abilityClass: abilityClass, gap: gap, errors: errors, expo: expo };
 }
 return { create: create, trainerClass: trainerClass, abilityClass: abilityClass };
 });
