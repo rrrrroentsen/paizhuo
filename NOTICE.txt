@@ -167,6 +167,15 @@ The strength of each built-in deck (meta.json, "ratings": one number per deck) w
 from 1488 matches its own opponents played against each other with those decks (tools/build/build_ratings.js
 in the development files); no results of real tournaments or of other programs were used. It decides the
 tables of a tournament that nobody plays and which decks the last opponents of the challenge get.
+What 2.1.0 changed is the look of the tool, not what it does: the stylesheet (app.css; in the development
+files it is joined from the parts in src/css) and the screens were made anew for this tool, on a set of
+values of its own - colours, sizes of type, spacing, corners, shadows, motion - and with one set of line
+icons that are drawn by ui.js from paths written for it. No interface element, icon, font file or picture of
+any game or of any other program is part of it; the faces are the ones the device brings.
+The coins (coin.js, 2.1.0) - the eight the tool brings, the signs and patterns of a coin of one's own making -
+are drawn at run time from plain shapes and colours; none of them is taken from, or meant to be, a coin of
+any game or product. A picture a person puts on a coin of their own stays on that person's device. A coin is
+a look only: which side a toss in a match shows is decided by the rules engine of section 1, as before.
 The texts and drawings of the tutorial and of the rules sheet (tutor.js) were written and drawn for this
 tool; they are not taken from the official rule book or from any official tutorial. The rules they state
 are the ones the engine of section 1 applies. The tutorial plays two of the "对战学院" decks of section 2.

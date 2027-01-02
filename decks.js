@@ -31,6 +31,47 @@ function coverOf(id) {
 	}
 	return best;
 }
+// The cards that stand for a deck when it is shown as a fan (2.1.0): its best Pokémon - each name once - the very
+// best first. (The order is the cover's: the Pokémon the deck is named after, then the ones with a rule box, the
+// higher stages, the more HP.)
+function fanOf(id, n) {
+	const d = core.deckJson(id), out = [], seen = new Set();
+	if (!d) return out;
+	const score = function (c) { return (String(d.deck_name || "").indexOf(c.zh_name || c.name) >= 0 ? 2000 : 0) + (c.mechanic ? 300 : 0) + (c.stage === "Stage 2" ? 120 : (c.stage === "Stage 1" ? 60 : 0)) + (Number(c.hp) || 0); };
+	const list = core.deckEntries(id).filter(function (e) { return e.card && e.card.card_type === "Pokemon"; }).sort(function (a, b) { return score(b.card) - score(a.card); });
+	for (const e of list) { if (seen.has(e.card.name)) continue; seen.add(e.card.name); out.push(e); if (out.length >= n) break; }
+	return out;
+}
+// The fans of a long list are made as they come near the screen, and each asks for one picture only - that of the
+// card in front; the two behind it show their written faces (a list may have more than a hundred decks).
+let fanWatch = null;
+function lazyFan(box, id, key) {
+	const make = function (el) { if (!el.firstChild) el.appendChild(App.deckFan(Number(el.dataset.fan), { key: el.dataset.fanKey, pics: "front", own: el.dataset.fanKey !== "lib" })); };
+	box.dataset.fan = String(id); box.dataset.fanKey = key || "fan";
+	if (typeof IntersectionObserver !== "function") { make(box); return; }
+	if (!fanWatch) fanWatch = new IntersectionObserver(function (list) { for (const e of list) if (e.isIntersecting) { fanWatch.unobserve(e.target); make(e.target); } }, { rootMargin: "500px" });
+	fanWatch.observe(box);
+}
+// o: { size: "s" | "m" (the size its text faces are written for), deal: the fan opens as it appears, key,
+//      pics: which of its cards carry a picture - "all" (where one deck is on stage: three pictures),
+//            "front" (in a list of decks: the card in front only - one picture for a deck, as the lists always
+//            asked for, not three), or "mirror" (the page shows these very cards as well - in the list of the
+//            deck's cards, or in another fan of the same deck: this fan shows drawings of those pictures and asks
+//            for none itself),
+//      own: the fan keeps its pictures to itself (a list in a panel over a page that shows the same deck); else
+//           they are the deck's pictures - the ones its page and its other fans hold, so that going from one to
+//           the other asks for nothing again }
+App.deckFan = function (id, o) {
+	o = o || {};
+	const list = fanOf(id, 3), pics = o.pics || "all";
+	const el = h("span", { class: "fan fan-" + Math.max(1, list.length) + (o.deal && App.animOn() ? " deal" : ""), "aria-hidden": "true" });
+	// drawn from the back to the front: the second best on the left, the third on the right, the best in the middle
+	const order = list.length >= 3 ? [list[1], list[2], list[0]] : (list.length === 2 ? [list[1], list[0]] : list);
+	for (const e of order) el.appendChild(App.cardEl({ uid: e.uid, print: core.skinsFor(id, e.uid, 1)[0] },
+		{ size: o.size || "s", key: (o.key || "fan") + id, noImg: pics === "front" && e !== list[0], mirror: pics === "mirror" ? "deck" + id : "", shared: o.own ? "" : "deck" + id }));
+	if (!list.length) el.appendChild(App.cardBack(o.size || "s"));
+	return el;
+};
 function keyNames(id, n) {
 	const names = [];
 	const list = core.deckEntries(id).filter((e) => e.card && e.card.card_type === "Pokemon").sort((a, b) => ((b.card.mechanic ? 1000 : 0) + (Number(b.card.hp) || 0)) - ((a.card.mechanic ? 1000 : 0) + (Number(a.card.hp) || 0)));
@@ -43,10 +84,13 @@ function deckRow(d, onPick, opts) {
 	const sub = pc ? (core.zhText(pc.product) + " · " + pc.date) : (d.kind === "user" ? T("我的卡组 · {0} 张", d.total) : keyNames(d.id, 3).join(" / "));
 	// the colours belong to the deck the player uses, so the list for choosing the opponent's deck leaves them out
 	const top = opts.pilot ? 0 : App.deckTop(d.id);
-	const row = h("button", { type: "button", class: "deck-row" + (opts.current ? " on" : "") + (top ? " top" + top : ""), onclick: function () { onPick(d.id); } });
+	const row = h("button", { type: "button", class: "deck-row" + (opts.tile ? " deck-tile" : "") + (opts.current ? " on" : "") + (top ? " top" + top : ""), onclick: function () { onPick(d.id); } });
 	if (opts.cover) {
+		// (2.1.0) the deck's fan, on a ground of the colour of its best Pokémon's type; made when it comes near the screen
 		const cv = coverOf(d.id);
-		row.appendChild(h("span", { class: "deck-cover" }, cv ? App.cardEl({ uid: cv.uid, print: core.skinsFor(d.id, cv.uid, 1)[0] }, { size: "s", key: "cover" + d.id }) : App.cardBack("s")));
+		const art = h("span", { class: "deck-cover " + (cv && cv.card ? App.typeClass(cv.card) : "") });
+		lazyFan(art, d.id, opts.tile ? "lib" : "row");
+		row.appendChild(art);
 	}
 	row.appendChild(h("span", { class: "deck-row-main" },
 		h("b", { text: d.name }),
@@ -68,7 +112,7 @@ App.views.decks = function (args) {
 	const tabs = h("div", { class: "tabs", role: "tablist" });
 	for (const k of ["precon", "meta", "user"]) tabs.appendChild(h("a", { class: "tab" + (k === tab ? " on" : ""), role: "tab", "aria-selected": k === tab ? "true" : "false", href: "#/decks/" + k }, KIND_LABEL[k], h("i", { text: String(counts[k]) })));
 	body.appendChild(tabs);
-	const listBox = h("div", { class: "deck-list" });
+	const listBox = h("div", { class: "deck-list deck-grid" });
 	function fill(q) {
 		App.clear(listBox);
 		q = (q || "").trim().toLowerCase();
@@ -78,7 +122,7 @@ App.views.decks = function (args) {
 			listBox.appendChild(h("p", { class: "muted pad", text: tab === "user" ? (q ? T("没有找到。") : T("还没有自己的卡组。可以打开任意一副卡组，点「复制为我的卡组」再改。")) : T("没有找到。") }));
 			return;
 		}
-		for (const d of list) listBox.appendChild(deckRow(d, function (id) { App.go("deck/" + id); }, { cover: tab !== "meta" }));
+		for (const d of list) listBox.appendChild(deckRow(d, function (id) { App.go("deck/" + id); }, { cover: true, tile: true }));
 	}
 	if (tab === "meta") {
 		const input = h("input", { type: "search", class: "input", placeholder: T("搜索卡组或宝可梦名字"), "aria-label": T("搜索卡组"), autocapitalize: "off", autocorrect: "off" });
@@ -120,8 +164,8 @@ App.pickDeck = function (o) {
 			if (o.random && !q) listBox.appendChild(h("button", { type: "button", class: "deck-row" + (o.current === 0 ? " on" : ""), onclick: function () { choose(0); } }, h("span", { class: "deck-cover dice" }, icon("dice")), h("span", { class: "deck-row-main" }, h("b", { text: T("随机一副") }), h("small", { text: T("每局从全部卡组里随机挑") })), icon("back", "fwd")));
 			if (!list.length) listBox.appendChild(h("p", { class: "muted pad", text: tab === "user" ? T("还没有自己的卡组。") : T("没有找到。") }));
 			for (const d of list) {
-				if (!o.allowInvalid && d.total !== 60) { const row = deckRow(d, function () { App.toast(T("这副卡组不是 60 张，还不能用来对战"), 2600, "bad"); }, { current: d.id === Number(o.current), pilot: !!o.random }); row.classList.add("dim"); listBox.appendChild(row); continue; }
-				listBox.appendChild(deckRow(d, choose, { current: d.id === Number(o.current), pilot: !!o.random }));
+				if (!o.allowInvalid && d.total !== 60) { const row = deckRow(d, function () { App.toast(T("这副卡组不是 60 张，还不能用来对战"), 2600, "bad"); }, { current: d.id === Number(o.current), pilot: !!o.random, cover: true }); row.classList.add("dim"); listBox.appendChild(row); continue; }
+				listBox.appendChild(deckRow(d, choose, { current: d.id === Number(o.current), pilot: !!o.random, cover: true }));
 			}
 		}
 		const sheet = App.sheet({ title: o.title || T("选择卡组"), className: "sheet-tall", body: [tabs, h("div", { class: "search" }, icon("search"), input), listBox], onClose: function () { if (!picked) resolve(null); } });
@@ -148,21 +192,24 @@ App.views.deck = function (args) {
 	const actions = [];
 	// the guide is long: the way to play with the deck is also at the head of the page
 	const ready = sum.total === 60 && !core.validateDeck(d).length;
-	actions.push(h("button", { type: "button", class: "btn btn-primary btn-sm deck-use", "aria-label": T("用这副打"), disabled: ready ? null : true, onclick: function () { core.setPrefs({ lastPlayerDeck: id }); App.go(""); App.toast(T("已选为我的卡组")); } }, icon("play"), h("span", { text: T("用这副打") })));
+	actions.push(h("button", { type: "button", class: "btn btn-tint btn-sm deck-use", "aria-label": T("用这副打"), disabled: ready ? null : true, onclick: function () { core.setPrefs({ lastPlayerDeck: id }); App.go(""); App.toast(T("已选为我的卡组")); } }, icon("play"), h("span", { text: T("用这副打") })));
 	if (kind === "user") actions.push(h("button", { type: "button", class: "btn btn-plain btn-sm", onclick: function () { App.go("edit/" + id); } }, icon("edit"), T("编辑")));
 	const main = App.page(sum.name, { back: function () { App.go("decks/" + kind); }, sub: pc ? T("{0} · {1} 发售", pc.product, pc.date) : KIND_LABEL[kind], actions: actions });
 	const body = main.body;
 
-	// what the deck is about comes first: its plan, its core Pokémon, a note for every card, the player's own notes
-	if (App.guidePanel) body.appendChild(App.guidePanel(id, { open: function (uid) {
-		const e = core.deckEntries(id).find(function (x) { return x.uid === uid; });
-		if (e) openCardInDeck(id, e);
-	} }));
-
+	// (2.1.0) The deck itself comes first: its fan, what it is made of (how many Pokémon, Trainer and Energy cards -
+	// drawn as one bar and said in numbers), the colours it has won, and what can be done with it. How to play it
+	// follows.
 	const problems = sum.total === 60 ? core.validateDeck(d) : [T("卡组现在是 {0} 张，要正好 60 张才能对战", sum.total)];
-	const bar = h("section", { class: "panel deck-actions" });
-	bar.appendChild(h("div", { class: "deck-row-tags big" }, h("i", { text: T("宝可梦 {0}", sum.pokemon) }), h("i", { text: T("训练家 {0}", sum.trainer) }), h("i", { text: T("能量 {0}", sum.energy) }), h("i", { class: sum.total === 60 ? "" : "bad", text: T("共 {0}", sum.total) }), h("i", { class: "pilot", text: T("电脑拿这副时：{0}", App.pilotLabel(id)) })));
-	if (problems.length) bar.appendChild(h("ul", { class: "problems" }, problems.map((p) => h("li", { text: p }))));
+	const bar = h("section", { class: "panel deck-actions deck-hero" });
+	const art = h("div", { class: "deck-hero-art " + (coverOf(id) && coverOf(id).card ? App.typeClass(coverOf(id).card) : "") }, App.deckFan(id, { size: "m", deal: true, key: "hero", pics: "mirror" }));
+	const parts = [["p", T("宝可梦 {0}", sum.pokemon), sum.pokemon], ["t", T("训练家 {0}", sum.trainer), sum.trainer], ["e", T("能量 {0}", sum.energy), sum.energy]];
+	const mix = h("div", { class: "mix", role: "img", "aria-label": parts.map(function (x) { return x[1]; }).join(T("、")) });
+	for (const x of parts) if (x[2] > 0) mix.appendChild(h("i", { class: "mix-" + x[0], style: { flexGrow: String(x[2]) } }));
+	const facts = h("div", { class: "deck-hero-facts" }, mix,
+		h("div", { class: "deck-row-tags big" }, h("i", { class: "mix-p", text: parts[0][1] }), h("i", { class: "mix-t", text: parts[1][1] }), h("i", { class: "mix-e", text: parts[2][1] }), h("i", { class: sum.total === 60 ? "" : "bad", text: T("共 {0}", sum.total) }), h("i", { class: "pilot", text: T("电脑拿这副时：{0}", App.pilotLabel(id)) })));
+	if (problems.length) facts.appendChild(h("ul", { class: "problems" }, problems.map((p) => h("li", { text: p }))));
+	bar.appendChild(h("div", { class: "deck-hero-top" }, art, facts));
 	// the colours this deck has earned: one tile per level
 	const prog = core.progress(id);
 	const tiles = h("div", { class: "lv-tiles" });
@@ -177,6 +224,38 @@ App.views.deck = function (args) {
 		h("button", { type: "button", class: "btn btn-plain", disabled: problems.length ? true : null, onclick: function () { core.setPrefs({ lastAiDeck: id }); App.go(""); App.toast(T("已选为对手的卡组")); } }, T("让对手用")),
 		h("button", { type: "button", class: "btn btn-plain", onclick: function () { const nid = core.copyDeck(id); App.toast(T("已复制到「我的卡组」")); App.go("edit/" + nid); } }, icon("copy"), T("复制为我的卡组"))));
 	body.appendChild(bar);
+
+	// what the deck is about: its plan, its core Pokémon, a note for every card, the player's own notes
+	if (App.guidePanel) body.appendChild(App.guidePanel(id, { open: function (uid) {
+		const e = core.deckEntries(id).find(function (x) { return x.uid === uid; });
+		if (e) openCardInDeck(id, e);
+	} }));
+
+	// the cards themselves, by kind
+	const groups = sortedEntries(id);
+	for (const g of GROUPS) {
+		const list = groups[g[0]];
+		if (!list.length) continue;
+		const n = list.reduce((s, e) => s + e.count, 0);
+		const sec = h("section", { class: "panel deck-cards" }, h("h2", { text: g[1] + " " + n }));
+		const grid = h("div", { class: "card-grid" });
+		for (const e of list) {
+			const skins = core.skinsFor(id, e.uid, e.count);
+			const mixed = skins.some((s) => !s || !skins[0] || s[0] !== skins[0][0] || s[1] !== skins[0][1]);
+			const tile = h("button", { type: "button", class: "tile", onclick: function () { openCardInDeck(id, e); } },
+				App.cardEl({ uid: e.uid, print: skins[0] }, { size: "m", key: "deck" + id, badge: true }),
+				mixed ? h("span", { class: "tile-mixed", text: T("多版本") }) : null,
+				h("span", { class: "tile-cap" }, h("span", { class: "tile-name", text: e.card ? e.card.name : e.entry.name }), h("b", { class: "tile-count", text: "×" + e.count })));
+			if (!e.card) tile.classList.add("missing");
+			grid.appendChild(tile);
+		}
+		sec.appendChild(grid);
+		body.appendChild(sec);
+	}
+
+	// the hand a match begins with, in numbers; the deck's versions and what it differs in from another deck (2.0.0)
+	body.appendChild(oddsPanel(id));
+	body.appendChild(versionsPanel(id, kind));
 
 	const skinBar = h("section", { class: "panel" }, h("div", { class: "panel-row" },
 		h("div", null, h("h2", { text: T("卡面版本") }), h("p", { class: "muted small", text: T("点下面任意一张卡，可以给每一张单独挑版本（普卡、AR、SR、SAR、UR…）。只换卡面，效果不变。") })),
@@ -198,30 +277,6 @@ App.views.deck = function (args) {
 		body.appendChild(h("section", { class: "panel" }, h("h2", { text: T("牌桌背景") }), matRow));
 	}
 
-	// the hand a match begins with, in numbers; the deck's versions and what it differs in from another deck (2.0.0)
-	body.appendChild(oddsPanel(id));
-	body.appendChild(versionsPanel(id, kind));
-
-	const groups = sortedEntries(id);
-	for (const g of GROUPS) {
-		const list = groups[g[0]];
-		if (!list.length) continue;
-		const n = list.reduce((s, e) => s + e.count, 0);
-		const sec = h("section", { class: "panel" }, h("h2", { text: g[1] + " " + n }));
-		const grid = h("div", { class: "card-grid" });
-		for (const e of list) {
-			const skins = core.skinsFor(id, e.uid, e.count);
-			const mixed = skins.some((s) => !s || !skins[0] || s[0] !== skins[0][0] || s[1] !== skins[0][1]);
-			const tile = h("button", { type: "button", class: "tile", onclick: function () { openCardInDeck(id, e); } },
-				App.cardEl({ uid: e.uid, print: skins[0] }, { size: "m", key: "deck" + id, badge: true }),
-				mixed ? h("span", { class: "tile-mixed", text: T("多版本") }) : null,
-				h("span", { class: "tile-cap" }, h("span", { class: "tile-name", text: e.card ? e.card.name : e.entry.name }), h("b", { class: "tile-count", text: "×" + e.count })));
-			if (!e.card) tile.classList.add("missing");
-			grid.appendChild(tile);
-		}
-		sec.appendChild(grid);
-		body.appendChild(sec);
-	}
 	if (kind === "user") body.appendChild(h("div", { class: "btn-row pad" }, h("button", { type: "button", class: "btn btn-ghost", onclick: function () {
 		App.confirm(T("删除「{0}」？这一步不能撤销。", sum.name), T("删除"), true).then(function (ok) { if (ok) { core.deleteUserDeck(id); App.toast(T("已删除")); App.go("decks/user"); } });
 	} }, icon("trash"), T("删除这副卡组"))));

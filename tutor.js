@@ -868,7 +868,9 @@ function install(App) {
 		if (st.going) {
 			row.appendChild(h("button", { type: "button", class: "btn btn-primary", "data-tutor": "resume", onclick: function () { start(false); } }, icon("play"), T("继续教学")));
 			row.appendChild(h("button", { type: "button", class: "btn btn-ghost", "data-tutor": "restart", onclick: function () { start(true); } }, T("从头再来")));
-		} else row.appendChild(h("button", { type: "button", class: "btn " + (first || !st.done ? "btn-primary" : "btn-plain"), "data-tutor": "start", onclick: function () { start(true); } }, icon("play"), st.done ? T("再上一遍") : T("开始教学")));
+		// (filled where the lesson is the first thing to do: for somebody new, and on the settings page; on the home page
+		// of somebody who has played it stands quietly among the other ways in)
+		} else row.appendChild(h("button", { type: "button", class: "btn " + (first || (where !== "home" && !st.done) ? "btn-primary" : "btn-plain"), "data-tutor": "start", onclick: function () { start(true); } }, icon("play"), st.done ? T("再上一遍") : T("开始教学")));
 		row.appendChild(h("button", { type: "button", class: "btn btn-plain", "data-tutor": "rules", onclick: function () { App.rules(); } }, icon("book"), T("规则速查")));
 		if (first) row.appendChild(h("button", { type: "button", class: "btn btn-ghost", "data-tutor": "later", onclick: function () { core.setTutor({ skip: true }); if (redraw) redraw(); } }, T("以后再说")));
 		sec.appendChild(row);

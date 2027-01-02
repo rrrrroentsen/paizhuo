@@ -155,7 +155,20 @@ function derive(spec) {
 		"--on-mat": hex(text), "--on-mat2": hex(soft), "--on-mat-sh": dark ? "0 1px 2px rgba(0, 0, 0, .9)" : "0 1px 2px rgba(255, 255, 255, .9)",
 		"--knob": dark ? hex(soft) : "#ffffff", "--knob-sh": dark ? "none" : "0 1px 3px rgba(0, 0, 0, .35)",
 		"--scrim": dark ? "rgba(4, 8, 7, .62)" : "rgba(12, 18, 16, .42)", "--coach-bg": hex(coach),
-		"--st-bg": dark ? "transparent" : "rgba(10, 14, 12, .78)"
+		"--st-bg": dark ? "transparent" : "rgba(10, 14, 12, .78)",
+		// The surfaces by what they are for (2.1.0). A dark look: the page is the look's colour, a card lies lighter
+		// on it. A light look: the look's colour is the card, and the page under it is a step deeper - white cards on
+		// a pale page. What fills a control on a card, the hollow an input sits in and the knob that slides in it
+		// are all taken from the surfaces above (the page of a light look lies between two of them), so every text
+		// tone reads on them as it does there.
+		"--page": hex(dark ? bg : shade(bg, dir * 0.055)), "--card": hex(dark ? s[1] : bg),
+		"--fill": hex(s[2]), "--fill2": hex(s[3]), "--well": hex(dark ? s[0] : s[2]), "--thumb": hex(dark ? s[3] : bg),
+		// shadows: deep on a dark look, a breath on a light one; the fine light line along the top of what is raised
+		"--sh1": dark ? "0 1px 2px rgba(0, 0, 0, .32)" : "0 1px 2px rgba(20, 32, 27, .1)",
+		"--sh2": dark ? "0 4px 14px rgba(0, 0, 0, .36)" : "0 4px 14px rgba(20, 32, 27, .1)",
+		"--sh3": dark ? "0 18px 48px rgba(0, 0, 0, .55)" : "0 18px 48px rgba(20, 32, 27, .2)",
+		"--card-sh": dark ? "0 2px 5px rgba(0, 0, 0, .5)" : "0 2px 5px rgba(20, 32, 27, .28)",
+		"--hi": dark ? "rgba(255, 255, 255, .07)" : "rgba(255, 255, 255, .7)"
 	};
 	LEVELS.forEach(function (c, i) {
 		vars["--lv" + (i + 1) + "t"] = hex(lvT[i]);
@@ -254,7 +267,7 @@ function install(App) {
 			if (sheet.closed) return;
 			clear(body);
 			const c = choiceNow();
-			const bodyW = Math.max(220, (sheet.body.clientWidth || Math.min(window.innerWidth, 680)) - 32);
+			const bodyW = Math.max(220, App.roomIn(sheet.body, Math.min(window.innerWidth, 680) - 32));
 			const cols = bodyW < 420 ? 4 : 7;
 			const tw = Math.floor((bodyW - (cols - 1) * 8) / cols), th = Math.round(tw * 1.2);
 			const grid = h("div", { class: "mat-grid" });

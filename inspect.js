@@ -938,6 +938,7 @@ function install(App) {
 			}));
 		const rootEl = h("div", { class: "insp", role: "dialog", "aria-modal": "true", "aria-label": T("立体检视：{0}", c ? c.name : T("卡牌")), "data-side": "front", "data-foil": foil }, els.top, els.stage, els.hint, els.bar);
 		S.root = rootEl; S.els = els; S.view = { uid: view.uid, print: view.print || null }; S.foil = foil; S.open = true; S.css = {}; S.hd = hd;
+		if (App.cover) App.cover(true);                                    // (the page behind does not scroll meanwhile: ui.js)
 		S.pose = { yaw: 0, pitch: 0 }; S.vel = { yaw: 0, pitch: 0 }; S.coasting = false; S.anim = null; S.drag = null; S.taps = 0; S.dir = 1; S.last = 0;
 		S.hover = { yaw: 0, pitch: 0, toYaw: 0, toPitch: 0 };
 		S.motion = { on: false, base: null, yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, got: false, timer: 0 };
@@ -973,6 +974,7 @@ function install(App) {
 		hdStop();
 		const rootEl = S.root, done = S.onClose, before = S.before;
 		S.open = false;
+		if (App.cover) App.cover(false);
 		if (S.raf) { cancelAnimationFrame(S.raf); S.raf = 0; }
 		clearTimeout(resizeTimer);
 		window.removeEventListener("resize", onResize);

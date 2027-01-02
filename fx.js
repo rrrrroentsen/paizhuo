@@ -490,6 +490,9 @@ function create(env) {
 			const shown = b.flips.slice(0, 6);
 			shown.forEach(function (heads, i) {
 				const c = div("fx-coin " + (heads ? "heads" : "tails"), env.text(heads ? "heads" : "tails"));
+				// (2.1.0) the coin that is chosen, as it fell; the word stays under it - a picture alone would not say which side it is
+				const pic = env.coin ? env.coin(heads) : null;
+				if (pic) { const word = div("fx-coin-word", c.textContent); c.textContent = ""; c.classList.add("has-pic"); c.appendChild(pic); c.appendChild(word); }
 				row.appendChild(c);
 				tween(c, [{ opacity: 0, transform: "rotateY(540deg) scale(.5)" }, { opacity: 1, transform: "rotateY(0deg) scale(1)" }], Math.max(160, 260 * f()), { delay: i * BASE.coinEach * f(), easing: "ease-out" });
 			});

@@ -59,12 +59,21 @@ function avatar(stage, size) {
 		svg("path", { d: SIGN[stage.id] || "", transform: "translate(9 9) scale(1.25)", fill: "none", stroke: "#fff", "stroke-width": 1.7, "stroke-linecap": "round", "stroke-linejoin": "round" }),
 	]);
 }
+// A badge is a small piece of metal: a rim of brass, the gym's colours as enamel inside it, a gloss on its upper
+// half, and the sign raised on it. One that is not won yet is only its outline, as a hollow in the case.
 function badge(stage, on, size) {
-	const t = tintOf(stage), id = "lg-b" + (++drawn);
-	return svg("svg", { viewBox: "0 0 40 40", width: size || 38, height: size || 38, class: "lg-badge" + (on ? " on" : ""), "aria-hidden": "true" }, [
-		svg("defs", null, [svg("linearGradient", { id: id, x1: 0, y1: 0, x2: 0, y2: 1 }, [svg("stop", { offset: 0, "stop-color": t[0] }), svg("stop", { offset: 1, "stop-color": t[1] })])]),
-		svg("path", { d: BADGE[stage.id] || BADGE.g5, fill: on ? "url(#" + id + ")" : "none", stroke: on ? "rgba(255,255,255,.55)" : "currentColor", "stroke-width": 1.4, "stroke-dasharray": on ? null : "3 3", "stroke-linejoin": "round" }),
-		on ? svg("path", { d: SIGN[stage.id] || "", transform: "translate(10.4 10.4) scale(.8)", fill: "none", stroke: "#fff", "stroke-width": 1.9, "stroke-linecap": "round", "stroke-linejoin": "round" }) : null,
+	const t = tintOf(stage), id = "lg-b" + (++drawn), d = BADGE[stage.id] || BADGE.g5, inset = "translate(20 20) scale(.82) translate(-20 -20)", sign = SIGN[stage.id] || "";
+	const stops = function (gid, x2, y2, list) { return svg("linearGradient", { id: gid, x1: 0, y1: 0, x2: x2, y2: y2 }, list.map(function (st) { return svg("stop", { offset: st[0], "stop-color": st[1], "stop-opacity": st[2] == null ? null : st[2] }); })); };
+	return svg("svg", { viewBox: "0 0 40 40", width: size || 38, height: size || 38, class: "lg-badge" + (on ? " on" : ""), "aria-hidden": "true" }, on ? [
+		svg("defs", null, [stops(id, 0, 1, [[0, t[0]], [1, t[1]]]), stops(id + "r", 1, 1, [[0, "#fff4c8"], [0.45, "#d2a84c"], [1, "#7c5a14"]]), stops(id + "g", 0, 1, [[0, "#ffffff", 0.75], [0.55, "#ffffff", 0]])]),
+		svg("path", { d: d, fill: "url(#" + id + "r)", stroke: "rgba(0,0,0,.35)", "stroke-width": 0.6, "stroke-linejoin": "round" }),
+		svg("path", { d: d, transform: inset, fill: "url(#" + id + ")", stroke: "rgba(0,0,0,.28)", "stroke-width": 0.8, "stroke-linejoin": "round" }),
+		svg("path", { d: d, transform: inset, fill: "url(#" + id + "g)", opacity: 0.5 }),
+		svg("path", { d: sign, transform: "translate(10.4 11.2) scale(.8)", fill: "none", stroke: "rgba(0,0,0,.4)", "stroke-width": 2.1, "stroke-linecap": "round", "stroke-linejoin": "round" }),
+		svg("path", { d: sign, transform: "translate(10.4 10.4) scale(.8)", fill: "none", stroke: "#fff", "stroke-width": 1.9, "stroke-linecap": "round", "stroke-linejoin": "round" }),
+	] : [
+		svg("path", { d: d, fill: "rgba(0,0,0,.16)", stroke: "currentColor", "stroke-width": 1.3, "stroke-linejoin": "round" }),
+		svg("path", { d: sign, transform: "translate(10.4 10.4) scale(.8)", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: 0.55 }),
 	]);
 }
 
@@ -116,7 +125,8 @@ App.views.gym = function () {
 	const caseEl = h("div", { class: "lg-case", role: "img", "aria-label": T("徽章 {0} / 8", badges) });
 	for (const s of stages.filter(function (x) { return x.kind === "gym"; })) {
 		const cell = h("span", { class: "lg-slot" + (g.badges[s.id] ? " on" : ""), "data-badge": s.id, title: WHO[s.id].badge });
-		cell.appendChild(badge(s, !!g.badges[s.id]));
+		cell.appendChild(badge(s, !!g.badges[s.id], 64));
+		cell.appendChild(h("small", { text: WHO[s.id].badge }));
 		caseEl.appendChild(cell);
 	}
 	body.appendChild(h("section", { class: "panel lg-head", "data-badges": String(badges) }, caseEl,
@@ -204,7 +214,13 @@ App.views.cup = function () {
 		} else {
 			const going = savedFor(function (m) { return m.kind === "cup" && m.id === cur.id && m.round === table.round; });
 			const deckOk = ready(cur.deck);
-			head.appendChild(h("h2", { text: T("第 {0} / {1} 轮", table.round, total) }));
+			const pips = h("span", { class: "lg-pips", "aria-hidden": "true" });
+			for (let r = 0; r < total; r++) { const x = cur.rounds[r] ? cur.rounds[r].find(function (q) { return q[0] === 0 || q[1] === 0; }) : null; pips.appendChild(h("i", { class: "lg-pip" + (x ? (x[2] === 0 ? " won" : " lost") : (r === cur.rounds.length ? " now" : "")) })); }
+			head.appendChild(h("div", { class: "lg-cup-top" }, h("h2", { text: T("第 {0} / {1} 轮", table.round, total) }), pips));
+			head.appendChild(h("div", { class: "lg-duel", "aria-hidden": "true" },
+				h("span", { class: "lg-duel-side" }, App.deckFan(cur.deck, { key: "cupme" }), h("small", { text: T("你") })),
+				h("b", { class: "lg-duel-vs", text: "VS" }),
+				h("span", { class: "lg-duel-side" }, App.deckFan(table.deck, { key: "cupop", pics: Number(table.deck) === Number(cur.deck) ? "mirror" : "all" }), h("small", { text: playerName(cur, table.opp) }))));
 			head.appendChild(h("p", { class: "lg-vs" }, h("b", { text: cur.name || App.deckName(cur.deck) }), h("i", { text: T(" 对 ") }), h("span", { text: T("{0}的「{1}」", playerName(cur, table.opp), App.deckName(table.deck)) })));
 			head.appendChild(h("p", { class: "muted small" }, T("现在 {0} 胜 {1} 负 · ", mine.w, mine.l), App.levelChip(cur.level)));
 			if (!deckOk) head.appendChild(h("p", { class: "problems", text: T("参赛的那副卡组现在不能对战（改过或者删掉了）。把它改回能对战的样子，或者放弃这场比赛。") }));
@@ -252,10 +268,23 @@ App.leagueCard = function () {
 	const gymSub = nextGym ? T("徽章 {0} / 8 · 下一位：{1}", badges, WHO[nextGym.id].name) : (g.run ? T("八枚徽章都有了 · 四天王已经赢了 {0} 位", g.run.won.length) : (g.hall.length ? T("八枚徽章都有了 · 进过 {0} 次殿堂", g.hall.length) : T("八枚徽章都有了 · 去挑战四天王")));
 	let cupSub = T("8 人或 16 人的瑞士轮，打几轮排名次");
 	if (cur) { const st = core.cupStandings(cur), mine = st.find(function (r) { return r.i === 0; }); cupSub = cur.pairs ? T("第 {0} / {1} 轮 · 现在 {2} 胜 {3} 负", cur.rounds.length + 1, core.cupRounds(cur.size), mine.w, mine.l) : T("打完了：第 {0} 名", mine.rank); }
-	const link = function (href, pic, title, sub, key) { return h("a", { class: "lg-link", href: href, "data-league": key }, h("span", { class: "lg-link-pic" }, pic), h("span", { class: "lg-link-text" }, h("b", { text: title }), h("small", { text: sub })), icon("back", "lg-link-go")); };
-	return h("section", { class: "panel lg-links" }, h("h2", { text: T("更多玩法") }),
-		link("#/gym", icon("shield"), T("道馆挑战"), gymSub, "gym"),
-		link("#/cup", icon("cup"), T("模拟比赛"), cupSub, "cup"));
+	// Two cards, each with a picture of where things stand: the eight badges (the ones that are won shine), the
+	// rounds of the tournament (won, lost, still to come).
+	const link = function (href, pic, title, sub, key) { return h("a", { class: "lg-link lg-link-" + key, href: href, "data-league": key }, h("span", { class: "lg-link-pic" }, pic), h("span", { class: "lg-link-text" }, h("b", { text: title }), h("small", { text: sub })), icon("back", "lg-link-go")); };
+	const row = h("span", { class: "lg-mini", "aria-hidden": "true" });
+	for (const s of stages) if (s.kind === "gym") row.appendChild(badge(s, !!g.badges[s.id], 26));
+	const pips = h("span", { class: "lg-pips", "aria-hidden": "true" });
+	if (cur) {
+		const n = core.cupRounds(cur.size);
+		for (let r = 0; r < n; r++) {
+			const mine = cur.rounds[r] ? cur.rounds[r].find(function (x) { return x[0] === 0 || x[1] === 0; }) : null;
+			pips.appendChild(h("i", { class: "lg-pip" + (mine ? (mine[2] === 0 ? " won" : " lost") : (r === cur.rounds.length && cur.pairs ? " now" : "")) }));
+		}
+	} else pips.appendChild(icon("cup"));
+	return h("section", { class: "lg-links" }, h("div", { class: "sec-head" }, h("h2", { text: T("更多玩法") })),
+		h("div", { class: "lg-links-row" },
+			link("#/gym", row, T("道馆挑战"), gymSub, "gym"),
+			link("#/cup", pips, T("模拟比赛"), cupSub, "cup")));
 };
 // what a match in progress belongs to, in a few words (the home page)
 App.leagueSaved = function (mode) {
@@ -274,7 +303,7 @@ App.leagueOver = function (mode, out) {
 		else if (out.hall) line = T("赢下了冠军，这副卡组进了殿堂！");
 		else if (s && s.kind !== "gym") line = out.win ? T("赢下了{0}，这一轮继续。下一位在等你。", w.name) : T("输给了{0}：这一轮结束了，要从四天王的第一位重新开始。", w.name);
 		else line = out.win ? T("又赢了{0}一次。", w.name) : T("这次没有赢下{0}，可以再来。", w.name);
-		return { line: line, pic: out.badge && s ? badge(s, true, 44) : (s ? avatar(s, 44) : null), label: T("回道馆"), go: "gym", cls: out.badge || out.hall ? "lg-won" : "" };
+		return { line: line, pic: out.badge && s ? h("span", { class: "lg-medal" }, badge(s, true, 104)) : (s ? avatar(s, 44) : null), label: T("回道馆"), go: "gym", cls: out.badge ? "lg-won lg-earn" : (out.hall ? "lg-won" : "") };
 	}
 	const line = out.done ? T("比赛打完了：第 {0} 名（{1} 胜 {2} 负）。", out.rank, out.w, out.l) : T("第 {0} 轮打完了，现在 {1} 胜 {2} 负，排在第 {3}。下一轮的对手已经排好。", out.round, out.w, out.l, out.rank);
 	return { line: line, pic: null, label: T("回到比赛"), go: "cup", cls: out.done && out.rank === 1 ? "lg-won" : "" };

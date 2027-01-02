@@ -57,7 +57,17 @@ function attach(m) {
 	S.match = m;
 	m.on(function (ev) {
 		// with animations on, the coin is shown on the table instead (fx.js)
-		if (ev.type === "log" && ev.rec.kind === "coin" && S.mounted && !m.replaying && !(fxOn() && S.shown)) App.toast(T("投硬币：{0}", ev.rec.coin ? T("正面") : T("反面")), 1500, ev.rec.coin ? "good" : "plain");
+		// (2.1.0: both with the coin that is chosen, as it fell)
+		// (several flips in a row - "flip three coins" - are one note that grows: a note at the table takes the place of
+		//  the one before it)
+		if (ev.type === "log" && ev.rec.kind === "coin" && S.mounted && !m.replaying && !(fxOn() && S.shown)) {
+			const now = Date.now();
+			if (!S.coinRun || now - S.coinRun.t > 1200) S.coinRun = { t: now, list: [] };
+			S.coinRun.t = now; S.coinRun.list.push(!!ev.rec.coin);
+			const run = S.coinRun.list.slice(-6);
+			App.toast(T("投硬币：{0}", run.map(function (c) { return c ? T("正面") : T("反面"); }).join(" ")), 1500 + 250 * (run.length - 1), ev.rec.coin ? "good" : "plain", App.coin ? run.map(function (c) { return App.coin.face(c ? "head" : "tail", 0); }) : null);
+		}
+		if (ev.type === "log" && ev.rec.kind === "game_start" && !m.replaying && !S.review) tossNote(m);
 	});
 }
 function playable(id) {
@@ -85,6 +95,18 @@ App.startMatch = function (o) {
 	core.saveCurrent(m);
 	App.go("battle");
 };
+// (2.1.0) The toss that decides who begins, shown with the coin that is chosen (coin.js). Won: the panel that asks
+// which to take shows the coin (PROMPTS.starting_player_choice). Lost: said here, in a note with the coin as it
+// fell, once the opponent has said who begins - until now a lost toss was only a line of the record. Nothing of
+// the match is touched by either: the note is made from what the record already holds.
+function tossNote(m) {
+	const rec = m.log && m.log[0];
+	if (!rec || rec.kind !== "coin" || rec.coin || m.opts.first !== "coin" || m.opts.puzzle || m.opts.tutorial) return;
+	let first = -1;
+	try { first = m.snapshot().first; } catch (e) { /* the note then says less */ }
+	const pic = App.coin ? App.coin.face("tail", 0) : null;
+	App.toast(first === HUMAN ? T("硬币是反面：对手选了后攻，你先攻") : (first === 1 - HUMAN ? T("硬币是反面：对手先攻") : T("硬币是反面")), 3000, "plain", pic);
+}
 App.resumeMatch = function () {
 	if (S.match && !S.match.over && !isTutor() && !S.review && !S.match.opts.puzzle) { App.go("battle"); return; }
 	const c = core.loadCurrent();
@@ -136,13 +158,15 @@ App.views.battle = function () {
 	board.appendChild(els.top); board.appendChild(els.oppBench); board.appendChild(els.oppActive); board.appendChild(els.mid);
 	board.appendChild(els.myActive); board.appendChild(els.myBench); board.appendChild(els.bar);
 	els.rv = h("div", { class: "b-rv", hidden: true });                    // (a recording that is watched: where it stands, what comes next)
-	els.handwrap = h("div", { class: "b-handwrap" }, els.selbar, els.rv, els.hand);
+	els.handwrap = h("div", { class: "b-handwrap" }, els.selbar, els.hand);
+	board.appendChild(els.rv);                                              // (a part of the table of its own: the stylesheet says where it stands in each layout)
 	board.appendChild(els.handwrap);
 	board.appendChild(els.spot);
 	board.appendChild(els.fx);
 	els.board = board;
 	main.appendChild(board);
 	S.fx = window.PTCGFx ? window.PTCGFx.create({ board: board, layer: els.fx, me: HUMAN, speed: fxSpeed, cardEl: fxCard, backEl: function () { return App.cardBack("s", "fx-back"); }, chipEl: fxChip,
+		coin: function (heads) { return App.coin ? App.coin.face(heads ? "head" : "tail", 0) : null; },
 		text: function (key, b) { return core.zhText(fxText(key, b)); },             // names the engine has in English come out in Chinese, as everywhere else
 		onError: function (e) { S.fxError = String(e && e.stack ? e.stack : e); } }) : null;
 	S.shown = null;
@@ -156,7 +180,7 @@ App.views.battle = function () {
 		const el = sel && !document.querySelector(".sheet-wrap:not(.out)") ? main.querySelector(sel) : null;
 		if (el && !el.disabled) el.click();
 	}, true);
-	els.inspect = h("div", { class: "inspect" }, h("p", { class: "muted", text: T("把鼠标移到卡上，或点一张卡，这里会显示它的文字。") }));
+	els.inspect = h("div", { class: "inspect" }, h("p", { class: "muted", text: T("点一张卡（或把鼠标移到卡上），这里会显示它的卡图和文字。") }));
 	main.appendChild(h("aside", { class: "b-side b-side-r" }, h("h2", { text: T("卡牌") }), els.inspect));
 	main.appendChild(h("div", { class: "rotate-note" }, h("b", { text: T("请把手机竖过来") }), h("span", { text: T("横着拿屏幕太矮，摆不下牌桌。") })));
 	els.main = main;
@@ -168,48 +192,181 @@ App.views.battle = function () {
 // Card sizes on the table are computed here and handed to the stylesheet as pixel values, so the table fits any
 // screen exactly and does not depend on how a browser resolves percentage heights.
 const RATIO = 63 / 88;
-// W, H: the board; fixed: the height of its three bars together; safeB: what the bottom edge of the screen keeps free
-function sizes(W, H, fixed, safeB) {
-	const pads = 10 + 12 + 12 + 10 + 20;                       // vertical padding of the five card rows
+// The table is laid out in one of two ways, by the room there is (2.1.0):
+//   "stack"  a screen higher than wide: the five rows one under another - the opponent's Bench, its Active Pokémon,
+//            the strip between the sides, the player's Active Pokémon, the player's Bench - then the bar and the hand;
+//   "rows"   a screen wider than high (a tablet or a phone held sideways, a desktop window): each side is one row,
+//            its Bench beside its Active Pokémon, so that the cards stay large although the screen is low; the bar
+//            stands beside the hand, under the Active Pokémon.
+function modeOf(W, H) { return W >= H * 1.2 ? "rows" : "stack"; }
+// What stands beside the table on a large window (W, H: the whole screen of the match): the card that is looked
+// at, from 1180 by 600; the record of the match as well, from 1500 by 700. But not at the table's cost: where the
+// window is wide enough for each side to lie in one row, a panel that would take that away is left out - the
+// record first (it is also reached from the bar and from the line in the middle of the table).
+function sidesOf(W, H) {
+	let right = W >= 1180 && H >= 600, left = W >= 1500 && H >= 700;
+	if (W >= H * 1.2) {
+		if (left && W - 320 - 280 < H * 1.2) left = false;
+		if (right && W - 320 < H * 1.2) right = false;
+	}
+	return { left: left ? 280 : 0, right: right ? 320 : 0 };
+}
+// the heights the stylesheet gives the bars and the room around the rows, for each way (app.css says the same)
+function metrics(W, H, mode) {
+	if (mode === "rows") { const low = H < 520; return { top: low ? 40 : 48, mid: low ? 28 : 32, bar: 0, pv: low ? 4 : 8, handPad: low ? 16 : 26, gap: W >= 1000 ? 10 : 6, dock: low ? 240 : 300 }; }
+	return { top: 48, mid: T.lang !== "zh" && W < 600 ? 56 : 32, bar: 54, pv: 0, handPad: 26, gap: W >= 1000 ? 10 : 6, dock: 0 };
+}
+// W, H: the board; fixed: the height of its bars together; safeB: what the bottom edge of the screen keeps free;
+// dockH (a wide table): the height that what stands beside the hand needs - the buttons and, while a recording is
+// watched or a position is played, the lines that say where it stands
+function sizes(W, H, fixed, safeB, dockH) {
+	const mode = modeOf(W, H), k = metrics(W, H, mode), gap = k.gap;
+	if (mode === "rows") {
+		// two rows of Pokémon and the hand share the height; the Active Pokémon sets the height of a row
+		const avail = Math.max(150, H - fixed - safeB - 4 * k.pv - k.handPad);
+		let ha = Math.min(avail / 2.78, 330);
+		// (the last row is as high as the hand - or as what stands beside it: the rows of Pokémon give way if they must)
+		const need = Math.max(0, (dockH || 0) - k.handPad - safeB);
+		if (avail - 2 * ha < need) ha = Math.max(56, (avail - need) / 2);
+		const hh = Math.max(40, Math.min(avail - 2 * ha, ha * 0.86, 240));
+		// the second column: the Active Pokémon and, beside it, the Stadium (a card of the Bench's size) - and the
+		// bar under it needs its room too; the Bench gets the rest: five Pokémon side by side
+		let hb = ha * 0.88, col2 = 0;
+		for (let i = 0; i < 3; i++) {
+			col2 = Math.max(k.dock, ha * RATIO + gap + hb * RATIO + 20);
+			const maxBenchW = (W - col2 - 16 - 4 * gap) / 5;
+			if (hb * RATIO > maxBenchW) hb = maxBenchW / RATIO;
+		}
+		hb = Math.max(40, hb);
+		return { mode: mode, ha: ha, hb: hb, hh: hh, col2: Math.round(col2), k: k };
+	}
+	const pads = 10 + 12 + 12 + 10 + k.handPad;                // vertical padding of the five card rows (the hand's: room for its cards to lean and to be lifted)
 	const avail = Math.max(200, H - fixed - safeB - pads);
 	const unit = avail / (1 + 1.65 + 1.65 + 1 + 1.45);
 	let hb = unit, ha = unit * 1.65, hh = unit * 1.45;
-	const gap = W >= 1000 ? 10 : 6;
 	const maxBenchW = (W - 16 - 4 * gap) / 5;                 // five benched Pokémon must fit side by side
 	if (hb * RATIO > maxBenchW) hb = maxBenchW / RATIO;
 	const maxActiveW = W * 0.4;
 	if (ha * RATIO > maxActiveW) ha = maxActiveW / RATIO;
 	ha = Math.min(ha, 330); hb = Math.min(hb, 200);
 	hh = Math.min(avail - 2 * ha - 2 * hb, 230, hh * 1.25);   // the hand takes what the table leaves, within reason
-	return { ha: ha, hb: hb, hh: hh };
+	return { mode: mode, ha: ha, hb: hb, hh: hh, col2: 0, k: k };
 }
 // The bar under the table has to hold whatever there is - counts with two digits, cards in the lost zone, the
 // written-out "撤回" on a wide screen. It is made tighter one step at a time until nothing is cut off (app.css says
 // what each step gives up; the last one is the undo button itself, which is also in the menu): ending the turn must
 // never be the thing that does not fit.
 const BAR_TIGHT = ["bar-t1", "bar-t2", "bar-t3", "bar-t4", "bar-t5", "bar-t6"];
+// how high what is in an element is (the element itself may be stretched to fill its place)
+function contentH(el) {
+	let top = Infinity, bottom = -Infinity;
+	for (const c of Array.from(el.children)) {
+		if (c.offsetParent === null) continue;
+		const r = c.getBoundingClientRect();
+		if (r.height > 0) { top = Math.min(top, r.top); bottom = Math.max(bottom, r.bottom); }
+	}
+	if (bottom < top) return 0;
+	const cs = getComputedStyle(el);
+	return bottom - top + (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+}
 function fitBar() {
 	const bar = S.els && S.els.bar;
 	if (!bar || !bar.firstChild) return;
 	for (const c of BAR_TIGHT) bar.classList.remove(c);
-	for (const c of BAR_TIGHT) { if (bar.scrollWidth <= bar.clientWidth) break; bar.classList.add(c); }
+	for (const c of BAR_TIGHT) { if (!barOver(bar)) break; bar.classList.add(c); }
+}
+// does something in the bar stick out of it? (Beside the hand - a wide table - its things are set against its right
+// edge and stick out to the left, which the bar itself does not count as being too wide.)
+function barOver(bar) {
+	if (bar.scrollWidth > bar.clientWidth) return true;
+	const r = bar.getBoundingClientRect();
+	for (const c of Array.from(bar.children)) {
+		if (c.offsetParent === null) continue;
+		const q = c.getBoundingClientRect();
+		if (q.width > 0 && (q.left < r.left - 0.5 || q.right > r.right + 0.5)) return true;
+	}
+	return false;
 }
 function layout() {
 	const els = S.els;
 	if (!els || !els.board) return;
 	paintMat();
-	fitBar();
+	// (what stands beside the table is said first: it decides how much room the table has)
+	const mcs = getComputedStyle(els.main);
+	const side = sidesOf(els.main.clientWidth - (parseFloat(mcs.paddingLeft) || 0) - (parseFloat(mcs.paddingRight) || 0), els.main.clientHeight - (parseFloat(mcs.paddingTop) || 0));
+	els.main.classList.toggle("side-r", side.right > 0);
+	els.main.classList.toggle("side-l", side.left > 0);
 	const H = els.board.clientHeight, W = els.board.clientWidth;
 	if (!H || !W) return;
-	const z = sizes(W, H, els.top.offsetHeight + els.mid.offsetHeight + els.bar.offsetHeight + (els.rv && !els.rv.hidden ? els.rv.offsetHeight : 0), parseFloat(getComputedStyle(els.handwrap).paddingBottom) || 0);
+	// (the way the table is laid out decides how high its bars are, so it is said first)
+	const mode = modeOf(W, H);
+	if (els.main.dataset.lay !== mode) els.main.dataset.lay = mode;
+	els.main.classList.toggle("lay-low", mode === "rows" && H < 520);
+	fitBar();
+	const rv = els.rv && !els.rv.hidden ? els.rv.offsetHeight : 0, low = mode === "rows" && H < 520;
+	// Stacked, the bar and the line of a recording are rows of their own. On a wide table they stand beside the hand
+	// (the line over the buttons; on the low table it lies on the strip between the sides instead) and take no
+	// height from the rows of Pokémon - unless the two together are higher than the hand.
+	const z = mode === "rows"
+		? sizes(W, H, els.top.offsetHeight + els.mid.offsetHeight, parseFloat(getComputedStyle(els.handwrap).paddingBottom) || 0, contentH(els.bar) + (rv && !low ? rv + 10 : 0))
+		: sizes(W, H, els.top.offsetHeight + els.mid.offsetHeight + els.bar.offsetHeight + rv, parseFloat(getComputedStyle(els.handwrap).paddingBottom) || 0, 0);
 	const ha = z.ha, hb = z.hb, hh = z.hh;
 	const st = els.board.style;
 	st.setProperty("--ha", Math.floor(ha) + "px");
 	st.setProperty("--hb", Math.floor(hb) + "px");
 	st.setProperty("--hh", Math.floor(hh) + "px");
-	st.setProperty("--fa", Math.max(8, Math.min(18, ha * RATIO * 0.105)).toFixed(1) + "px");
-	st.setProperty("--fb", Math.max(8, Math.min(13, hb * RATIO * 0.15)).toFixed(1) + "px");
+	st.setProperty("--col2", z.col2 + "px");
+	st.setProperty("--gap", z.k.gap + "px");
+	// (what is written on a Pokémon that is in play - its HP above all - is never smaller than small print)
+	st.setProperty("--fa", Math.max(11, Math.min(18, ha * RATIO * 0.105)).toFixed(1) + "px");
+	st.setProperty("--fb", Math.max(11, Math.min(13, hb * RATIO * 0.15)).toFixed(1) + "px");
 	st.setProperty("--fh", Math.max(8, Math.min(16, hh * RATIO * 0.105)).toFixed(1) + "px");
+	fitBar();
+	fanHand();
+}
+// A note at the table - "your turn", a toss - lies on the strip between the two sides, where no card is (app.css,
+// #toasts). Where that strip is at this moment is said when a note is about to appear (ui.js, App.toast).
+App.toastPlace = function () {
+	const els = S.els;
+	if (!S.mounted || !els || !els.mid) return;
+	const mr = els.mid.getBoundingClientRect();
+	// (written on the body, not on the page's root: the root carries the colours of the look and nothing else - theme.js)
+	if (mr.height > 0) document.body.style.setProperty("--toast-y", Math.round(mr.top + mr.height / 2) + "px");
+};
+// The hand as a fan (2.1.0). A few cards lie side by side; more of them lie over one another, each showing a strip
+// wide enough for a finger; when even that does not fit, the row scrolls. While everything fits, the cards lean
+// outwards a little, as cards held in a hand do. None of this is needed to play: a card is chosen by a tap.
+function fanHand() {
+	const els = S.els;
+	if (!els || !els.hand) return;
+	const cards = Array.from(els.hand.querySelectorAll(".hand-card")), n = cards.length;
+	if (!n) return;
+	const cs = getComputedStyle(els.hand), W = els.hand.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+	const w = cards[0].offsetWidth, gap = 8;
+	if (!w || W <= 0) return;
+	let step = w + gap, fits = true;
+	if (n > 1 && n * w + (n - 1) * gap > W) {
+		const least = Math.max(44, w * 0.3);                               // (what is left to see of a card is wide enough for a finger)
+		step = (W - w) / (n - 1);
+		if (step < least) { step = least; fits = false; }
+	}
+	// How far the cards lean: more with more cards, but never so far that a corner leaves the tray - a card turns
+	// about the lower corner on its outer side (nothing of it sinks below the row), its upper outer corner may reach
+	// into the tray's side padding, and the ends of the row lie lower than its middle by less than the padding below.
+	const hCard = cards[0].offsetHeight, padB = parseFloat(cs.paddingBottom) || 0, padX = parseFloat(cs.paddingLeft) || 0;
+	// (6: the mark of a card that has just come sticks out of its corner a little, and a point to spare)
+	const maxLean = Math.asin(Math.min(1, Math.max(0, padX - 6) / Math.max(1, hCard))) * 180 / Math.PI;
+	const mid = (n - 1) / 2, spread = fits && n > 1 ? Math.min(14, 2.2 * (n - 1), 2 * maxLean) : 0;
+	const arc = Math.max(0, Math.min(6, w * 0.06, padB - 1));
+	cards.forEach(function (c, i) {
+		const t = mid ? (i - mid) / mid : 0;                               // -1 at the left end .. 1 at the right
+		c.style.marginLeft = i ? Math.floor(step - w) + "px" : "";         // (rounded down: the row never comes out wider than its room)
+		c.style.setProperty("--rot", (spread ? t * spread / 2 : 0).toFixed(2) + "deg");
+		c.style.setProperty("--dy", (spread ? t * t * arc : 0).toFixed(1) + "px");
+		c.style.setProperty("--ox", spread && t < 0 ? "0%" : (spread && t > 0 ? "100%" : "50%"));      // (the lower OUTER corner: the inner one rises)
+	});
+	els.hand.classList.toggle("fan-over", step < w);
+	els.hand.classList.toggle("fan-scroll", !fits);
 }
 // The background under the whole battle screen: the one chosen for the deck the player is using, otherwise the one
 // for every match (mat.js draws it). It is drawn again only when it, its settings or the size of the screen change.
@@ -230,7 +387,8 @@ App.matChanged = function () { if (S.mounted) paintMat(); };
 // the bars, the two fields, the hand. It uses the same sizes as the real table.
 App.tableSketch = function (W, H) {
 	const box = h("div", { class: "sk", "aria-hidden": "true" });
-	const put = function (cls, x, y, w, hh) { box.appendChild(h("i", { class: cls, style: { left: x.toFixed(1) + "px", top: y.toFixed(1) + "px", width: Math.max(0, w).toFixed(1) + "px", height: Math.max(0, hh).toFixed(1) + "px" } })); };
+	// (every piece says what it stands for - "data-z": side-l, side-r, top, mid, bar, hand, ob 0..4, oa, st, ma, mb 0..4, h 0..)
+	const put = function (cls, x, y, w, hh, z) { box.appendChild(h("i", { class: cls, "data-z": z || "", style: { left: x.toFixed(1) + "px", top: y.toFixed(1) + "px", width: Math.max(0, w).toFixed(1) + "px", height: Math.max(0, hh).toFixed(1) + "px" } })); };
 	const edge = function (side) {                               // what the screen keeps free at its top / bottom edge
 		const probe = h("div", { style: "position:fixed;left:0;top:0;width:0;visibility:hidden;height:env(safe-area-inset-" + side + ", 0px)" });
 		document.body.appendChild(probe);
@@ -238,35 +396,57 @@ App.tableSketch = function (W, H) {
 		probe.remove();
 		return v;
 	};
-	const wide = W >= 1000 && H >= 560, top = edge("top"), bottom = edge("bottom");
-	let bx = 0, bw = W;
-	if (wide) {                                                  // record on the left, card text on the right, the table between them
-		const room = W - 640;
-		bw = Math.min(980, room); bx = 300 + (room - bw) / 2;
-		put("sk-bar", 0, 0, 300, H); put("sk-bar", W - 340, 0, 340, H);
-	}
-	// (the strip between the two sides is two lines high in another language on a phone held upright: app.css)
-	const mid = T.lang !== "zh" && W < 600 ? 50 : 32;
-	const z = sizes(bw, H - top, 47 + mid + 47, bottom), gap = wide ? 10 : 6;
-	const row = function (y, n, hh) {
-		const w = hh * RATIO, x0 = bx + (bw - n * w - (n - 1) * gap) / 2;
-		for (let i = 0; i < n; i++) put("sk-slot", x0 + i * (w + gap), y, w, hh);
+	const top = edge("top"), bottom = edge("bottom");
+	// (beside the table on a wide window: the card that is looked at; on a very wide one the record too - app.css)
+	const side = sidesOf(W, H - top), right = side.right, left = side.left;
+	const bw = Math.min(1480, W - left - right), bx = left + (W - left - right - bw) / 2, bh = H - top;
+	if (left) put("sk-bar", 0, 0, left, H, "side-l");
+	if (right) put("sk-bar", W - right, 0, right, H, "side-r");
+	const mode = modeOf(bw, bh), k = metrics(bw, bh, mode), gap = k.gap;
+	const z = sizes(bw, bh, k.top + k.mid + k.bar, bottom);
+	const aw = z.ha * RATIO, sw = z.hb * RATIO;
+	// n cards of one height side by side: centred in [x0, x0 + room], or ending at its right edge
+	const row = function (x0, room, y, n, hh, atEnd, z) {
+		const w = hh * RATIO, all = n * w + (n - 1) * gap, x = atEnd ? x0 + room - all : x0 + (room - all) / 2;
+		for (let i = 0; i < n; i++) put("sk-slot", x + i * (w + gap), y, w, hh, n > 1 ? z + i : z);
+	};
+	// the hand: a few cards side by side in the middle of what is left for it
+	const hand = function (x0, room, y, padTop) {
+		const hh = Math.min(z.hh, H - y - bottom - padTop - 6), hw = hh * RATIO;
+		if (hh <= 0) return;
+		const n = Math.max(1, Math.min(5, Math.floor((room - 24 + 8) / (hw + 8))));
+		const x = x0 + (room - n * hw - (n - 1) * 8) / 2;
+		for (let i = 0; i < n; i++) put("sk-slot", x + i * (hw + 8), y + padTop, hw, hh, "h" + i);
 	};
 	let y = top;
-	if (top) put("sk-bar", bx, 0, bw, top);
-	put("sk-bar", bx, y, bw, 47); y += 47;
-	row(y + 5, 5, z.hb); y += z.hb + 10;
-	row(y + 6, 1, z.ha);
-	const aw = z.ha * RATIO, sw = z.hb * RATIO;
-	put("sk-slot", bx + bw / 2 + aw / 2 + (bw / 2 - aw / 2 - sw) / 2, y + 6 + (z.ha - z.hb) / 2, sw, z.hb);     // the Stadium, beside the opponent's Active Pokémon
+	if (top) put("sk-bar", bx, 0, bw, top, "edge");
+	put("sk-bar", bx, y, bw, k.top, "top"); y += k.top;
+	if (mode === "rows") {
+		// each side is one row: its Bench, ending where its Active Pokémon begins; beside the opponent's Active Pokémon the Stadium
+		const col1 = bw - z.col2, rowH = z.ha + 2 * k.pv, ax = bx + col1 + (z.col2 - aw - 10 - sw) / 2;
+		const side = function (y0, who) {
+			row(bx + 8, col1 - 10, y0 + k.pv + (z.ha - z.hb) / 2, 5, z.hb, true, who + "b");
+			put("sk-slot", ax, y0 + k.pv, aw, z.ha, who + "a");
+			if (who === "o") put("sk-slot", ax + aw + 10, y0 + k.pv + (z.ha - z.hb) / 2 + 8, sw, z.hb, "st");
+		};
+		side(y, "o"); y += rowH;
+		put("sk-bar", bx, y, bw, k.mid, "mid"); y += k.mid;
+		side(y, "m"); y += rowH;
+		put("sk-hand", bx, y, col1, H - y, "hand");
+		put("sk-bar", bx + col1, y, z.col2, H - y, "bar");         // (the buttons stand beside the hand)
+		hand(bx, col1, y, k.handPad - 4);
+		return box;
+	}
+	row(bx + 8, bw - 16, y + 5, 5, z.hb, false, "ob"); y += z.hb + 10;
+	row(bx + 8, bw - 16, y + 6, 1, z.ha, false, "oa");
+	put("sk-slot", bx + bw / 2 + aw / 2 + (bw / 2 - aw / 2 - sw) / 2, y + 6 + (z.ha - z.hb) / 2, sw, z.hb, "st");     // the Stadium, beside the opponent's Active Pokémon
 	y += z.ha + 12;
-	put("sk-bar", bx, y, bw, mid); y += mid;
-	row(y + 6, 1, z.ha); y += z.ha + 12;
-	row(y + 5, 5, z.hb); y += z.hb + 10;
-	put("sk-bar", bx, y, bw, 47); y += 47;
-	put("sk-hand", bx, y, bw, H - y);
-	const hh = Math.min(z.hh, H - y - bottom - 18), hw = hh * RATIO;       // the hand starts at the left and takes what fits
-	for (let x = bx + 10; hh > 0 && x + hw <= bx + bw - 4; x += hw + 6) put("sk-slot", x, y + 10, hw, hh);
+	put("sk-bar", bx, y, bw, k.mid, "mid"); y += k.mid;
+	row(bx + 8, bw - 16, y + 6, 1, z.ha, false, "ma"); y += z.ha + 12;
+	row(bx + 8, bw - 16, y + 5, 5, z.hb, false, "mb"); y += z.hb + 10;
+	put("sk-bar", bx, y, bw, k.bar, "bar"); y += k.bar;
+	put("sk-hand", bx, y, bw, H - y, "hand");
+	hand(bx, bw, y, 12);
 	return box;
 };
 let layoutTimer = 0;
@@ -759,12 +939,14 @@ function paintReview() {
 	else if (next) line = T("你接下来：{0}", undoLabel(next));
 	const was = els.rv.hidden;
 	els.rv.hidden = false;
+	els.main.classList.add("rv-on");
 	clear(els.rv);
 	const canBranch = !R.busy && R.target < 0 && !m.over && !m.error && (R.at === "step" || R.at === "end") && !!S.pend && (S.pend.type === "main" || S.pend.type === "prompt");
 	els.rv.appendChild(h("div", { class: "rv-text" },
 		h("b", null, T("回看 · 第 {0} / {1} 步", k, n), next && next.turn > 0 ? h("small", { text: T("第 {0} 回合", next.turn) }) : null),
 		h("span", { text: line })));
 	els.rv.appendChild(h("button", { type: "button", class: "btn btn-primary btn-sm", "data-act": "rv-branch", disabled: canBranch ? null : true, onclick: reviewBranch }, T("从这里接着打")));
+	els.rv.appendChild(h("i", { class: "rv-prog", "aria-hidden": "true" }, h("i", { style: { width: (n ? Math.round(Math.min(1, k / n) * 100) : 0) + "%" } })));       // (2.1.0) how far through the recording this is
 	const bar = els.bar.querySelector(".bar-rv");
 	if (bar) {
 		clear(bar);
@@ -833,7 +1015,7 @@ function reviewBranch() {
 		if (R.timer) { clearTimeout(R.timer); R.timer = 0; }
 		m.opts.branch = { rid: R.id, cut: m.journal.length };
 		S.review = null;
-		if (S.els && S.els.rv) { S.els.rv.hidden = true; clear(S.els.rv); }
+		if (S.els && S.els.rv) { S.els.rv.hidden = true; clear(S.els.rv); if (S.els.main) S.els.main.classList.remove("rv-on"); }
 		core.saveCurrent(m);
 		S.lastTurnToast = m.gsm.game_state.turn_number;
 		App.toast(T("从这一步接着打：这一局不记入战绩，也不点亮颜色"), 3000);
@@ -958,7 +1140,7 @@ function showReport(rec, rep) {
 		body.appendChild(h("div", { class: "an-miss", "data-turn": String(miss.turn) },
 			h("p", null, h("b", { text: T("第 {0} 回合", miss.turn) }), h("span", { text: T("这个回合有一条能直接赢的走法。") })),
 			h("div", { class: "btn-row" },
-				pid ? h("button", { type: "button", class: "btn btn-primary btn-sm", "data-act": "an-puzzle", onclick: function () { sheet.close(); App.puzzleOpen(pid); } }, icon("target"), T("自己再打一次")) : null,
+				pid ? h("button", { type: "button", class: "btn btn-tint btn-sm", "data-act": "an-puzzle", onclick: function () { sheet.close(); App.puzzleOpen(pid); } }, icon("target"), T("自己再打一次")) : null,
 				h("button", { type: "button", class: "btn btn-plain btn-sm", "data-act": "an-goto", onclick: open(miss.cut) }, icon("play"), T("回到那一刻")), show),
 			ans));
 	});
@@ -1025,6 +1207,7 @@ function paintPuzzle() {
 	if (!els || !els.rv || !m || !m.opts.puzzle) return;
 	const was = els.rv.hidden;
 	els.rv.hidden = false;
+	els.main.classList.add("rv-on");
 	clear(els.rv);
 	els.rv.classList.add("b-puzzle");
 	els.rv.appendChild(h("div", { class: "rv-text" }, h("b", { text: T("残局 · 第 {0} 回合", m.opts.puzzle.turn) }), h("span", { text: T("在这个回合里赢下这一局") })));
@@ -1076,7 +1259,7 @@ function paint() {
 	// opponent bar
 	clear(els.top);
 	els.top.appendChild(h("button", { type: "button", class: "btn-icon", "aria-label": T("菜单"), onclick: openMenu }, icon("menu")));
-	els.top.appendChild(h("div", { class: "who" }, h("b", null, T("对手 · "), App.levelChip(snap.level), S.review ? h("i", { class: "rv-tag", text: T("回看") }) : null, h("i", { class: "who-think", text: T("在想…") })), h("span", { text: snap.deckNames[AI] })));
+	els.top.appendChild(h("div", { class: "who" }, h("b", null, T("对手 · "), App.levelChip(snap.level), S.review ? h("i", { class: "rv-tag", text: T("回看") }) : (m.opts.branch ? h("i", { class: "rv-tag rv-tag-br", text: T("接着打") }) : (m.opts.puzzle ? h("i", { class: "rv-tag rv-tag-pz", text: T("残局¦标签") }) : null)), h("i", { class: "who-think", text: T("在想…") })), h("span", { text: snap.deckNames[AI] })));
 	els.top.appendChild(h("div", { class: "counts" },
 		h("span", { class: "count", title: T("对手手牌"), "data-fx": "oppHand" }, App.cardBack("xs"), String(opp.handCount)),
 		h("span", { class: "count", title: T("对手牌库"), "data-fx": "oppDeck" }, h("i", { class: "pile" }), String(opp.deckCount)),
@@ -1120,7 +1303,8 @@ function paint() {
 		undoButton("btn btn-plain btn-sm btn-undo"),
 		h("button", { type: "button", class: "btn btn-sm " + (canAttack ? "btn-attack" : "btn-plain") + (S.ko ? " has-ko" + (S.ko === 2 ? " maybe" : "") : ""), "data-act": "attacks", title: S.ko ? (S.ko === 2 ? T("招式（硬币对了就能击倒）") : T("招式（预计能击倒）")) : null,
 			disabled: myTurn && me.active ? null : true, onclick: function () { if (S.snap.players[HUMAN].active) showSlot(S.snap.players[HUMAN].active, true); } }, T("招式")),
-		h("button", { type: "button", class: "btn btn-sm btn-end", "aria-label": T("结束回合"), disabled: myTurn ? null : true, onclick: endTurn }, h("span", null, T.nodes("结束{0}¦结束回合按钮", h("span", { class: "end-long", text: T("回合¦结束回合按钮里窄屏不显示的后半") }))))));
+		// (ending the turn is the quiet one of the two while an attack can still be used, and the one to press when none can)
+		h("button", { type: "button", class: "btn btn-sm btn-end" + (canAttack ? " quiet" : ""), "aria-label": T("结束回合"), disabled: myTurn ? null : true, onclick: endTurn }, h("span", null, T.nodes("结束{0}¦结束回合按钮", h("span", { class: "end-long", text: T("回合¦结束回合按钮里窄屏不显示的后半") }))))));
 	if (S.review) paintReview(); else if (m.opts.puzzle) paintPuzzle();
 	fitBar();
 
@@ -1186,8 +1370,8 @@ function fillBench(box, p, targets, who) {
 }
 function fillActive(box, p, snap, targets, isOpp) {
 	clear(box);
-	const side = h("div", { class: "b-aside" });
 	const stad = snap.stadium;
+	const side = h("div", { class: "b-aside" + (isOpp && stad ? " has-stadium" : "") });
 	if (isOpp) {
 		side.appendChild(h("span", { class: "zone-label", text: T("竞技场") }));
 		if (stad) {
@@ -1229,6 +1413,7 @@ function paintHand(me, myTurn) {
 	}
 	els.hand.scrollLeft = keepScroll;
 	els.hand.dataset.count = String(cards.length);
+	fanHand();
 }
 const ACT_HINT = { attach_energy: T("点一只自己的宝可梦，把能量附着上去"), attach_tool: T("点一只自己的宝可梦，把道具装上去"), evolve: T("点要进化的那只宝可梦") };
 function paintSel(myTurn) {
@@ -1297,6 +1482,7 @@ function inspect(view) {
 	if (box.dataset.uid === view.uid) return;
 	box.dataset.uid = view.uid;
 	clear(box);
+	box.appendChild(h("div", { class: "inspect-card" }, App.cardEl(view, { size: "l", key: "look" })));      // (2.1.0: the card itself, then its words)
 	box.appendChild(App.cardText(view.uid));
 }
 
@@ -1481,6 +1667,7 @@ function openMenu() {
 		} }, icon("eye"), core.prefs().images ? T("关掉卡图（只看文字）") : T("打开卡图")),
 		App.matPicker ? h("button", { type: "button", class: "btn btn-plain", onclick: function () { s.close(); App.matPicker({ deck: m.opts.playerDeck }); } }, icon("image"), T("换牌桌背景")) : null,
 		App.lookPicker ? h("button", { type: "button", class: "btn btn-plain", "data-act": "look", onclick: function () { s.close(); App.lookPicker(); } }, icon("drop"), T("换配色")) : null,
+		App.coin ? h("button", { type: "button", class: "btn btn-plain", "data-act": "coin", onclick: function () { s.close(); App.coin.picker(); } }, icon("dice"), T("换硬币")) : null,
 		lesson ? h("button", { type: "button", class: "btn btn-danger", "data-act": "quit-lesson", onclick: function () { s.close(); App.tutor.quit(); } }, icon("flag"), T("退出教学"))
 			: m.opts.puzzle ? h("button", { type: "button", class: "btn btn-danger", "data-act": "quit-puzzle", onclick: function () { s.close(); endMatch(); App.go("puzzles"); } }, icon("close"), T("不做了，回错题本"))
 			: h("button", { type: "button", class: "btn btn-danger", onclick: function () {
@@ -1902,7 +2089,10 @@ function countLabel(n, min, max) { return min === max ? T("已选 {0} / {1}", n,
 
 const PROMPTS = {
 	starting_player_choice: function (p) {
-		return { title: T("硬币是你赢了"), body: h("p", { class: "confirm-text", text: T("选择先攻还是后攻。先攻的第一个回合不能使用招式和支援者。") }), buttons: function () {
+		// (2.1.0: with the coin that is chosen, as it fell - heads)
+		const words = h("p", { class: "confirm-text", text: T("选择先攻还是后攻。先攻的第一个回合不能使用招式和支援者。") });
+		const coin = App.coin ? h("button", { type: "button", class: "toss-coin", "data-act": "coin-view", "aria-label": T("正面，点一下拿起来看"), onclick: function () { App.coin.view(); } }, App.coin.face("head", 0)) : null;
+		return { title: T("硬币是你赢了"), body: coin ? h("div", { class: "toss" }, coin, words) : words, buttons: function () {
 			return [{ label: T("我后攻"), kind: "plain", grow: true, onClick: function () { answer(p, false); } }, { label: T("我先攻"), kind: "primary", grow: true, onClick: function () { answer(p, true); } }];
 		} };
 	},

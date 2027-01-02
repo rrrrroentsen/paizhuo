@@ -17,7 +17,7 @@ function h(tag, attrs) {
 			if (k === "class") el.className = v;
 			else if (k === "text") el.textContent = shown(String(v));
 			else if (k === "raw") el.textContent = String(v);                    // text that must stay exactly as given
-			else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+			else if (k === "style" && typeof v === "object") { for (const sk of Object.keys(v)) { if (sk.indexOf("--") === 0) el.style.setProperty(sk, v[sk]); else el.style[sk] = v[sk]; } }      // (a name that begins with "--" is a variable for the stylesheet)
 			else if (k === "dataset") Object.assign(el.dataset, v);
 			else if (k.charCodeAt(0) === 111 && k.charCodeAt(1) === 110 && typeof v === "function") el.addEventListener(k.slice(2), v);
 			else el.setAttribute(k, v === true ? "" : String(v));
@@ -82,6 +82,25 @@ function icon(name, cls) {
 	return s;
 }
 App.h = h; App.clear = clear; App.icon = icon;
+// The tool's own mark: three cards held as a fan, the nearest one of brass. Drawn here; the same under every look.
+function mark(cls) {
+	const s = document.createElementNS(NS, "svg");
+	s.setAttribute("viewBox", "0 0 48 48");
+	s.setAttribute("class", "mark" + (cls ? " " + cls : ""));
+	s.setAttribute("aria-hidden", "true");
+	const card = function (deg, fill, edge) {
+		const r = document.createElementNS(NS, "rect");
+		r.setAttribute("x", "-9.5"); r.setAttribute("y", "-31"); r.setAttribute("width", "19"); r.setAttribute("height", "27"); r.setAttribute("rx", "3.4");
+		r.setAttribute("transform", "translate(24 42) rotate(" + deg + ")");
+		r.setAttribute("fill", fill); r.setAttribute("stroke", edge); r.setAttribute("stroke-width", "1.3");
+		return r;
+	};
+	s.appendChild(card(-24, "#1f3a33", "#6f8a80"));
+	s.appendChild(card(0, "#2a4b42", "#8ba59b"));
+	s.appendChild(card(24, "#f0b84a", "#ffe2a6"));
+	return s;
+}
+App.mark = mark;
 
 // ------------------------------------------------------------------ game vocabulary
 // a type: its name, the letter of its colour in the stylesheet, and what stands in its round symbol (one character:
@@ -267,7 +286,28 @@ function face(c, size, plain) {
 	return f;
 }
 
-// view: { uid, print: [collection, index] | null, id?: instance id }   opts: { size: "s" | "m" | "l", key?, noImg?, badge? }
+// A picture that another place of the page holds, shown a second time without being asked for again (2.1.0: a
+// deck's fan above the list of its cards): a drawing of that picture, made when it has come - and made again when
+// it comes from somewhere else after all. Until then, and if it never comes, the card's written face shows.
+function mirrorOf(img) {
+	const cv = h("canvas", { class: "card-mirror", "aria-hidden": "true" });
+	const paint = function () {
+		if (!img.naturalWidth || !img.naturalHeight) return;
+		const w = Math.min(img.naturalWidth, 420), hh = Math.round(w * img.naturalHeight / img.naturalWidth);
+		cv.width = w; cv.height = hh;
+		try { cv.getContext("2d").drawImage(img, 0, 0, w, hh); cv.classList.add("ok"); } catch (e) { cv.classList.remove("ok"); }
+	};
+	if (img.complete) paint();
+	img.addEventListener("load", paint);
+	return cv;
+}
+// view: { uid, print: [collection, index] | null, id?: instance id }
+// opts: { size: "s" | "m" | "l", key?, noImg?, badge?,
+//         mirror?: the key under which another place of the same page holds this card's picture - this one then shows
+//                  a drawing of that picture instead of asking for its own,
+//         shared?: a key under which this card's picture is held for several pages (a deck's fan on the home page,
+//                  in the list of decks, and the deck's own page: the picture that one of them has asked for is the
+//                  picture of all of them - only one of them is on screen at a time) }
 function cardEl(view, opts) {
 	opts = opts || {};
 	const size = opts.size || "m";
@@ -276,7 +316,10 @@ function cardEl(view, opts) {
 	el.appendChild(face(c, size, !!c && !core.hasLang(view.uid)));        // (a card that has no version in the language in use: its words are Chinese)
 	if (c && !opts.noImg && view.print) {
 		const list = picturesOf(view, size);
-		if (list.length) el.appendChild(imgFor((opts.key || "c") + ":" + (view.id != null ? view.id : view.uid) + ":" + size, list));
+		// (a small picture is the same picture at every small size: what is shared or drawn from is kept as "m")
+		if (list.length && opts.mirror) el.appendChild(mirrorOf(imgFor(opts.mirror + ":" + view.uid + ":m", list)));
+		else if (list.length && opts.shared) el.appendChild(imgFor(opts.shared + ":" + view.uid + ":m", list));
+		else if (list.length) el.appendChild(imgFor((opts.key || "c") + ":" + (view.id != null ? view.id : view.uid) + ":" + size, list));
 	}
 	if (opts.badge && view.print) {
 		const shownAs = printShown(view.uid, view.print);
@@ -369,6 +412,14 @@ App.showCard = function (view, extra) {
 // ------------------------------------------------------------------ sheets (bottom sheet on phones, dialog on wide screens)
 const layer = document.getElementById("layer");
 const openSheets = [];
+// The room inside an element: its width without its own padding. What a script lays out in a sheet (rows of
+// small pictures that must come out even) measures by this, so it fits whatever the stylesheet gives the sheet.
+App.roomIn = function (el, fallback) {
+	const w = el ? el.clientWidth : 0;
+	if (!w) return fallback;
+	const cs = getComputedStyle(el);
+	return w - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+};
 App.sheet = function (o) {
 	// a sheet that has to be answered (a choice in the match, its result) is not left waiting behind a card that is being looked at
 	if (o.modal && App.inspect) App.inspect.close(true);
@@ -378,7 +429,7 @@ App.sheet = function (o) {
 	const head = h("div", { class: "sheet-head" });
 	const titleBox = h("div", { class: "sheet-title" }, h("h2", { text: o.title || "" }), o.sub ? h("p", { text: o.sub }) : null);
 	head.appendChild(titleBox);
-	if (o.peek) head.appendChild(h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: function () { ctl.minimize(true); } }, icon("eye"), T("看牌桌")));
+	if (o.peek) head.appendChild(h("button", { type: "button", class: "btn btn-ghost btn-sm btn-peek", "aria-label": T("看牌桌"), onclick: function () { ctl.minimize(true); } }, icon("eye"), h("span", { text: T("看牌桌") })));
 	const closable = o.closable !== false;
 	if (closable) head.appendChild(h("button", { type: "button", class: "btn-icon", "aria-label": T("关闭"), onclick: function () { ctl.close("x"); } }, icon("close")));
 	sheet.appendChild(head);
@@ -411,6 +462,7 @@ App.sheet = function (o) {
 		ctl.closed = true;
 		const i = openSheets.indexOf(ctl);
 		if (i >= 0) openSheets.splice(i, 1);
+		lockPage();
 		wrap.classList.add("out");
 		setTimeout(function () { wrap.remove(); }, 180);
 		if (o.onClose) o.onClose(why);
@@ -418,14 +470,39 @@ App.sheet = function (o) {
 	ctl.closable = closable;
 	layer.appendChild(wrap);
 	openSheets.push(ctl);
+	lockPage();
 	requestAnimationFrame(function () { wrap.classList.add("in"); });
 	return ctl;
 };
-App.closeAllSheets = function () { if (App.inspect) App.inspect.close(true); for (const s of openSheets.slice()) s.close("all"); };
+// The page behind a sheet - or behind a card or a coin that is turned in the hand - does not scroll. Where the window
+// keeps room for a scroll bar at its side (a desktop), that room is given up meanwhile, so that what covers the page
+// covers all of it, and the page gets the same room as padding: nothing on it moves.
+let covers = 0;
+function lockPage() {
+	const de = document.documentElement, on = openSheets.length > 0 || covers > 0;
+	// (the room at the side: the window's width less the page's - nothing else tells it while the room is kept empty)
+	if (on && !de.classList.contains("sheet-open")) { const room = window.innerWidth - document.body.getBoundingClientRect().width; document.body.style.setProperty("--sbw", (room >= 1 && room <= 40 ? Math.round(room * 100) / 100 : 0) + "px"); }      // (on the body: the root carries the colours of the look and nothing else)
+	de.classList.toggle("sheet-open", on);
+}
+App.cover = function (on) { covers = Math.max(0, covers + (on ? 1 : -1)); lockPage(); };
+App.closeAllSheets = function () { if (App.inspect) App.inspect.close(true); if (App.coin && App.coin.close) App.coin.close(); for (const s of openSheets.slice()) s.close("all"); };
 document.addEventListener("keydown", function (e) {
-	if (e.key !== "Escape" || !openSheets.length) return;
+	if (!openSheets.length) return;
 	const top = openSheets[openSheets.length - 1];
 	if (top.min) return;
+	if (e.key === "Tab") {
+		// (2.1.0) the keys stay in the sheet that is open: Tab goes round inside it and never to the page behind it.
+		// (A card or a coin that is turned in the hand over the sheet has keys of its own.)
+		if (top.el.nextElementSibling && !top.el.nextElementSibling.classList.contains("out")) return;
+		const all = Array.from(top.sheet.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter(function (x) { return x.offsetParent !== null; });
+		if (!all.length) { e.preventDefault(); return; }
+		const first = all[0], last = all[all.length - 1], at = document.activeElement, inside = !!at && top.sheet.contains(at);
+		if (!inside) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+		else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
+		else if (e.shiftKey && at === first) { e.preventDefault(); last.focus(); }
+		return;
+	}
+	if (e.key !== "Escape") return;
 	if (top.closable) top.close("esc");
 });
 App.confirm = function (text, okLabel, danger, title) {
@@ -444,8 +521,17 @@ App.confirm = function (text, okLabel, danger, title) {
 const toasts = document.getElementById("toasts");
 // the notes that have had their say are taken away - not one that waits for a tap (the offer of a new version)
 App.clearToasts = function () { for (const t of Array.from(toasts.children)) if (!t.dataset.keep) t.remove(); };
-App.toast = function (text, ms, kind) {
-	const t = h("div", { class: "toast" + (kind ? " toast-" + kind : ""), text: text });
+App.toast = function (text, ms, kind, pic) {
+	if (App.toastPlace) App.toastPlace();                                   // (at the table a note has a place of its own: battle.js)
+	// (2.1.0: a small picture may stand before the words - the coin as it fell)
+	// (... or several: the coins of one run of flips)
+	const t = pic ? h("div", { class: "toast toast-pic" + (kind ? " toast-" + kind : "") }, (Array.isArray(pic) ? pic : [pic]).map(function (one) { return h("span", { class: "toast-art", "aria-hidden": "true" }, one); }), h("span", { text: text }))
+		: h("div", { class: "toast" + (kind ? " toast-" + kind : ""), text: text });
+	// At the table a note lies on the strip between the two sides, which has room for one line: the newest takes the
+	// place of the one before it, so that no pile of notes ever lies on the Pokémon. (What a note said is in the record.)
+	const de = document.documentElement;
+	// (the offer of a new version - data-keep - stays; it then lies beside the new note on the strip, not over it)
+	if (de.classList.contains("at-table") && !de.classList.contains("sheet-open")) App.clearToasts();
 	toasts.appendChild(t);
 	while (toasts.children.length > 3) toasts.firstChild.remove();
 	requestAnimationFrame(function () { t.classList.add("in"); });
@@ -469,8 +555,16 @@ App.go = function (path, replace) {
 	if (replace) { history.replaceState(null, "", target); render(); } else location.hash = target;
 };
 App.back = function (fallback) { if (history.length > 1) history.back(); else App.go(fallback || ""); };
+// What the settings say about how the interface moves and what it is made of is put on the page itself: the
+// stylesheet does the rest (data-calm: hardly any motion; data-solid: nothing see-through).
+App.applyFeel = function () {
+	const p = core.prefs(), el = document.documentElement;
+	if (p.calm === true) el.setAttribute("data-calm", ""); else el.removeAttribute("data-calm");
+	if (p.solid === true) el.setAttribute("data-solid", ""); else el.removeAttribute("data-solid");
+};
 function render() {
 	const r = parseHash();
+	App.applyFeel();
 	let name = App.views[r.name] ? r.name : "home";
 	if (name === "battle" && !App.battleActive()) name = "home";
 	App.closeAllSheets();
@@ -478,11 +572,21 @@ function render() {
 	currentView = name;
 	clear(root);
 	root.className = "app view-" + name;
+	document.documentElement.classList.toggle("at-table", name === "battle");      // (the table fills the window: no room is kept for a scroll bar)
 	const view = App.views[name](r.args);
 	if (name !== "battle") {
+		// the way between the pages: a bar at the foot of a narrow screen; on a wide one a side panel, which also
+		// has the tool's name and the ways into what the home page leads to (the stylesheet shows what fits)
 		const nav = h("nav", { class: "nav" });
 		const tabName = name === "deck" || name === "edit" ? "decks" : (name === "setup" || name === "gym" || name === "cup" ? "home" : (name === "puzzles" ? "records" : name));
-		for (const t of TABS) nav.appendChild(h("a", { class: "nav-item" + (t[0] === tabName ? " on" : ""), href: "#/" + (t[0] === "home" ? "" : t[0]) }, icon(t[2]), h("span", { text: t[1] })));
+		nav.appendChild(h("a", { class: "nav-brand", href: "#/", "aria-hidden": "true", tabindex: "-1" }, App.mark(), h("span", { text: T("牌桌") })));
+		for (const t of TABS) nav.appendChild(h("a", { class: "nav-item" + (t[0] === tabName ? " on" : ""), href: "#/" + (t[0] === "home" ? "" : t[0]), "aria-current": t[0] === tabName ? "page" : null }, icon(t[2]), h("span", { text: t[1] })));
+		const more = h("div", { class: "nav-more" });
+		const sub = function (view, label, ic, note) { more.appendChild(h("a", { class: "nav-sub" + (name === view ? " on" : ""), href: "#/" + view }, icon(ic), h("span", { text: label }), note ? h("small", { text: note }) : null)); };
+		sub("gym", T("道馆挑战"), "shield", core.gymBadges ? core.gymBadges() + " / 8" : "");
+		sub("cup", T("模拟比赛"), "cup", "");
+		sub("puzzles", T("错题本"), "target", core.puzzles && core.puzzles().length ? String(core.puzzles().length) : "");
+		nav.appendChild(more);
 		root.appendChild(nav);
 	}
 	root.appendChild(view);
@@ -494,9 +598,11 @@ window.addEventListener("hashchange", render);
 function page(title, opts) {
 	opts = opts || {};
 	const main = h("main", { class: "page" + (opts.className ? " " + opts.className : "") });
-	const head = h("header", { class: "page-head" });
+	const head = h("header", { class: "page-head" + (opts.back ? " has-back" : "") });
 	if (opts.back) head.appendChild(h("button", { type: "button", class: "btn-icon", "aria-label": T("返回"), onclick: function () { if (typeof opts.back === "function") opts.back(); else App.go(opts.back === true ? "" : opts.back); } }, icon("back")));
-	head.appendChild(h("div", { class: "page-title" }, h("h1", { text: title }), opts.sub ? h("p", { text: opts.sub }) : null));
+	const h1 = h("h1", { text: title });
+	if (/\s/.test(String(title))) h1.className = "spaced";           // (a name of several words is broken between them, see the stylesheet)
+	head.appendChild(h("div", { class: "page-title" }, h1, opts.sub ? h("p", { text: opts.sub }) : null));
 	if (opts.actions) append(head, opts.actions);
 	main.appendChild(head);
 	const body = h("div", { class: "page-body" });
@@ -551,9 +657,11 @@ App.deckMarks = function (deckId) {
 App.deckTop = function (deckId) { return core.progress(deckId).top; };
 
 // a compact deck row used on the home screen and in pickers
-function deckChip(id, label, onPick, marks) {
+// fan: the deck's cards held as a fan go with it ("deal": they open as it appears)
+function deckChip(id, label, onPick, marks, fan) {
 	const d = core.listDecks().find((x) => x.id === Number(id));
 	const el = h("button", { type: "button", class: "deck-chip" + (marks && d && App.deckTop(d.id) ? " top" + App.deckTop(d.id) : ""), onclick: onPick },
+		fan && d && App.deckFan ? h("span", { class: "deck-chip-art" }, App.deckFan(d.id, { deal: fan === "deal", size: fan === "deal" ? "m" : "s", key: "chip", pics: fan === "again" ? "mirror" : "all" })) : null,
 		h("span", { class: "deck-chip-label", text: label }),
 		h("span", { class: "deck-chip-name", text: d ? d.name : T("选择卡组") }),
 		h("span", { class: "deck-chip-sub" }, d ? T("{0} · {1} 张", d.kind === "precon" ? T("预组") : (d.kind === "user" ? T("我的卡组") : T("环境卡组")), d.total) : "", marks && d ? App.deckMarks(d.id) : null),
@@ -592,8 +700,10 @@ function langHead(tag) {
 // ------------------------------------------------------------------ home
 App.views.home = function () {
 	const prefs = core.prefs();
-	const main = page(T("牌桌"), { sub: T("个人练牌 · 和电脑对手打") });
+	const main = page(T("牌桌"), { className: "page-home" });
+	main.firstChild.insertBefore(App.mark("home-mark"), main.firstChild.firstChild);      // the tool's mark beside its name
 	const body = main.body;
+	body.classList.add("home");
 	// until a language was chosen on this device: the choice, at the very top
 	if (!core.lang()) {
 		body.appendChild(h("section", { class: "panel panel-lang", "data-row": "lang-first" },
@@ -601,9 +711,12 @@ App.views.home = function () {
 			langButtons(),
 			h("p", { class: "muted small", text: T("这个选择会记在这台设备上，之后可以在「设置」里改。") })));
 	}
+	// Two columns where there is room: what is played next on the left, everything else on the right.
+	const lead = h("div", { class: "home-lead" }), rest = h("div", { class: "home-rest" });
+	body.appendChild(lead); body.appendChild(rest);
 	const saved = App.savedMatch ? App.savedMatch() : null;
 	if (saved) {
-		body.appendChild(h("section", { class: "panel panel-accent" },
+		lead.appendChild(h("section", { class: "panel panel-accent home-resume" },
 			h("div", { class: "panel-row" },
 				h("div", null, h("h2", { text: saved.branch ? T("从录像接着打的一局还没打完") : T("有一局还没打完") }), h("p", { class: "muted", text: saved.branch && saved.names ? T("{0}  对  {1}", saved.names[0], saved.names[1]) : T("{0}  对  {1}", deckName(saved.playerDeck), deckName(saved.aiDeck)) }),
 					saved.mode && App.leagueSaved && App.leagueSaved(saved.mode) ? h("p", { class: "muted small lg-saved", text: App.leagueSaved(saved.mode) }) : null),
@@ -613,53 +726,73 @@ App.views.home = function () {
 	}
 	const lesson = App.tutorCard && App.tutor ? App.tutor.status() : null;
 	const newHere = !!lesson && !lesson.done && !lesson.skip && !lesson.going && !saved && !core.records().length;
-	if (lesson && (newHere || lesson.going)) body.appendChild(App.tutorCard(newHere ? "first" : "home", render));
+	if (lesson && (newHere || lesson.going)) lead.appendChild(App.tutorCard(newHere ? "first" : "home", render));
 	const all = core.listDecks();
 	const has = (id) => all.some((d) => d.id === Number(id));
 	let me = has(prefs.lastPlayerDeck) ? prefs.lastPlayerDeck : 9900005;
 	let ai = prefs.lastAiDeck === 0 || has(prefs.lastAiDeck) ? prefs.lastAiDeck : 9900001;
-	const start = h("section", { class: "panel" }, h("h2", { text: T("开一局") }));
-	const meChip = deckChip(me, T("我用"), function () { App.pickDeck({ title: T("选择我的卡组"), current: me }).then(function (id) { if (id != null) { core.setPrefs({ lastPlayerDeck: id }); render(); } }); }, true);
+	// The stage: the deck that will be played, held as a fan; the opponent; the few things a match is set up with;
+	// and the one button that starts it.
+	const start = h("section", { class: "panel stage" }, h("h2", { class: "sr", text: T("开一局") }));
+	const meChip = deckChip(me, T("我用"), function () { App.pickDeck({ title: T("选择我的卡组"), current: me }).then(function (id) { if (id != null) { core.setPrefs({ lastPlayerDeck: id }); render(); } }); }, true, "deal");
+	meChip.classList.add("stage-deck");
 	const aiChip = ai === 0
-		? h("button", { type: "button", class: "deck-chip", onclick: pickAi }, h("span", { class: "deck-chip-label", text: T("对手") }), h("span", { class: "deck-chip-name", text: T("随机一副") }), h("span", { class: "deck-chip-sub", text: T("每局从全部卡组里随机") }), icon("swap"))
-		: deckChip(ai, T("对手"), pickAi);
+		? h("button", { type: "button", class: "deck-chip", onclick: pickAi }, h("span", { class: "deck-chip-art" }, icon("dice")), h("span", { class: "deck-chip-label", text: T("对手") }), h("span", { class: "deck-chip-name", text: T("随机一副") }), h("span", { class: "deck-chip-sub", text: T("每局从全部卡组里随机") }), icon("swap"))
+		: deckChip(ai, T("对手"), pickAi, false, Number(ai) === Number(me) ? "again" : "fan");      // (the same deck on both sides: one set of pictures)
 	function pickAi() { App.pickDeck({ title: T("选择对手的卡组"), current: ai, random: true }).then(function (id) { if (id != null) { core.setPrefs({ lastAiDeck: id }); render(); } }); }
 	start.appendChild(h("div", { class: "chips" }, meChip, aiChip));
-	const firstSel = h("div", { class: "seg", role: "radiogroup", "aria-label": T("先后攻") });
+	const firstSel = h("div", { class: "seg seg-first", role: "radiogroup", "aria-label": T("先后攻") });
 	const firstNow = prefs.first || "coin";
 	for (const opt of [["coin", T("投硬币")], ["me", T("我先攻")], ["ai", T("对手先攻")]]) {
 		firstSel.appendChild(h("button", { type: "button", class: "seg-item" + (opt[0] === firstNow ? " on" : ""), role: "radio", "aria-checked": opt[0] === firstNow ? "true" : "false", onclick: function () { core.setPrefs({ first: opt[0] }); render(); } }, opt[1]));
 	}
-	start.appendChild(h("div", { class: "field" }, h("span", { class: "field-label", text: T("先后攻") }), firstSel));
 	const levelNow = core.levelOf(prefs.level);
 	const levelSel = h("div", { class: "seg seg-lv", role: "radiogroup", "aria-label": T("电脑水平") });
 	for (const L of LEVELS) {
 		levelSel.appendChild(h("button", { type: "button", class: "seg-item lv" + L.n + (L.n === levelNow ? " on" : ""), role: "radio", "aria-checked": L.n === levelNow ? "true" : "false", "aria-label": T("{0}（{1}）", L.name, L.word), onclick: function () { core.setPrefs({ level: L.n }); render(); } }, App.levelDot(L.n), L.name));
 	}
-	start.appendChild(h("div", { class: "field" }, h("span", { class: "field-label", text: T("电脑水平") }), levelSel));
-	start.appendChild(h("p", { class: "muted small lv-note" }, h("b", { class: "lv-word lv" + levelNow, text: App.levelInfo(levelNow).word }), App.levelInfo(levelNow).note + (ai !== 0 ? T(" 对手这副用{0}。", App.pilotLabel(ai)) : "")));
+	const opts = h("div", { class: "stage-opts" });
+	opts.appendChild(h("div", { class: "field" }, h("span", { class: "field-label", text: T("电脑水平") }), levelSel));
+	opts.appendChild(h("p", { class: "muted small lv-note" }, h("b", { class: "lv-word lv" + levelNow, text: App.levelInfo(levelNow).word }), App.levelInfo(levelNow).note + (ai !== 0 ? T(" 对手这副用{0}。", App.pilotLabel(ai)) : "")));
+	opts.appendChild(h("div", { class: "field" }, h("span", { class: "field-label", text: T("先后攻") }), firstSel));
 	// the background the table will wear in this match (the deck's own, or the one for every match)
 	if (App.mat) {
 		const m = core.matOf(me);
-		start.appendChild(h("div", { class: "field" }, h("span", { class: "field-label", text: T("牌桌背景") }),
+		opts.appendChild(h("div", { class: "field" }, h("span", { class: "field-label", text: T("牌桌背景") }),
 			h("button", { type: "button", class: "mat-chip", "aria-label": T("牌桌背景：{0}", App.mat.nameOf(m.id)), onclick: function () { App.matPicker({ deck: me, onClose: function (why) { if (why !== "all") render(); } }); } },
 				App.mat.thumb(m.id, 28, 28), h("span", { class: "mat-chip-name", text: App.mat.nameOf(m.id) }), m.own ? h("small", { text: T("这副卡组单独配的") }) : null, icon("swap"))));
 	}
 	const wonHere = core.progress(me).wins[levelNow - 1] > 0;
-	start.appendChild(h("p", { class: "muted small" }, T.nodes("用「{0}」赢下这一档，这副卡组就点亮{1}{2}", deckName(me), App.levelChip(levelNow), wonHere ? T("（已经点亮）") : "")));
-	start.appendChild(h("button", { type: "button", class: "btn btn-primary btn-big", onclick: function () {
+	opts.appendChild(h("p", { class: "muted small stage-goal" }, T.nodes("用「{0}」赢下这一档，这副卡组就点亮{1}{2}", deckName(me), App.levelChip(levelNow), wonHere ? T("（已经点亮）") : "")));
+	// (the button comes before what the match is set up with: those are kept from the last match, and the button
+	// is what is reached for first)
+	// (one filled button on the page: while a match is left unfinished that is "continue", for somebody new it is
+	// the lesson - and this one is tinted)
+	start.appendChild(h("button", { type: "button", class: "btn btn-big " + (saved || newHere || (lesson && lesson.going) ? "btn-tint" : "btn-primary"), "data-act": "start", onclick: function () {
 		const go = function () { App.startMatch({ playerDeck: me, aiDeck: ai, first: firstNow, level: levelNow }); };
 		if (saved) App.confirm(T("开新的一局会放弃还没打完的那一局。"), T("开新局"), true).then(function (ok) { if (ok) go(); }); else go();
 	} }, icon("play"), T("开始对战")));
-	body.appendChild(start);
-	if (App.leagueCard) body.appendChild(App.leagueCard());             // the gym challenge and tournaments (2.0.0)
-	if (lesson && !newHere && !lesson.going) body.appendChild(App.tutorCard("home", render));
+	start.appendChild(opts);
+	lead.appendChild(start);
+	if (App.leagueCard) rest.appendChild(App.leagueCard());             // the gym challenge and tournaments (2.0.0)
 
-	const recs = core.records().slice(0, 5);
-	const recPanel = h("section", { class: "panel" }, h("div", { class: "panel-row" }, h("h2", { text: T("最近的对局") }), recs.length ? h("a", { class: "link", href: "#/records", text: T("全部战绩") }) : null));
+	const recs = core.records().slice(0, 4);
+	const recPanel = h("section", { class: "panel home-recent" }, h("div", { class: "panel-row" }, h("h2", { text: T("最近的对局") }), recs.length ? h("a", { class: "link", href: "#/records", text: T("全部战绩") }) : null));
 	if (!recs.length) recPanel.appendChild(h("p", { class: "muted", text: T("还没有打过。预组卡组都已经放在「卡组」里，可以直接用。") }));
 	else recPanel.appendChild(recordList(recs));
-	body.appendChild(recPanel);
+	rest.appendChild(recPanel);
+	// the ways to everything else: the decks, the recordings, the positions to be played again, the rules
+	const way = function (href, ic, label, note, onGo) {
+		const kids = [h("span", { class: "way-ic" }, icon(ic)), h("span", { class: "way-text", text: label }), note ? h("small", { text: note }) : null, icon("back", "fwd")];
+		return onGo ? h("button", { type: "button", class: "way", onclick: onGo }, kids) : h("a", { class: "way", href: href }, kids);
+	};
+	const nRec = core.recList ? core.recList().length : 0, nPuz = core.puzzles ? core.puzzles().length : 0;
+	rest.appendChild(h("section", { class: "panel ways" },
+		way("#/decks", "decks", T("卡组¦页面名"), T("{0} 副", all.length)),
+		way("#/records", "chart", T("战绩和录像"), nRec ? T("{0} 份录像", nRec) : ""),
+		way("#/puzzles", "target", T("错题本"), nPuz ? T("{0} 道", nPuz) : ""),
+		App.rules ? way("", "book", T("规则速查"), "", function () { App.rules(); }) : null));
+	if (lesson && !newHere && !lesson.going) rest.appendChild(App.tutorCard("home", render));
 	body.appendChild(h("p", { class: "fine", text: T("非官方的个人练习工具，和宝可梦公司、任天堂、Creatures、GAME FREAK 没有关系。卡图在运行时从公开数据集载入，不随工具分发。") }));
 	return main;
 };
@@ -682,38 +815,86 @@ App.views.records = function () {
 	const recs = core.records();
 	const main = page(T("战绩"), { sub: recs.length ? T("共 {0} 局", recs.length) : "" });
 	const body = main.body;
-	if (!recs.length) { body.appendChild(h("section", { class: "panel" }, h("p", { class: "muted", text: T("打完一局后，结果会记在这里。") }))); if (core.puzzles().length) body.appendChild(puzzlePanel()); return main; }
-	const wins = recs.filter((r) => r.win).length;
-	body.appendChild(h("section", { class: "panel stats" },
-		h("div", { class: "stat" }, h("b", { text: String(recs.length) }), h("span", { text: T("对局") })),
-		h("div", { class: "stat" }, h("b", { text: String(wins) }), h("span", { text: T("胜") })),
-		h("div", { class: "stat" }, h("b", { text: String(recs.length - wins) }), h("span", { text: T("负") })),
-		h("div", { class: "stat" }, h("b", { text: Math.round(wins / recs.length * 100) + "%" }), h("span", { text: T("胜率") }))));
+	body.classList.add("rec-page");
+	if (!recs.length) {
+		// nothing played yet: a drawing, what will be here, and the way to the first match
+		body.appendChild(h("section", { class: "panel empty" }, emptyArt("chart"), h("h3", { text: T("还没有对局") }), h("p", { text: T("打完一局后，结果会记在这里。") }),
+			h("a", { class: "btn btn-primary", href: "#/" }, icon("play"), T("去打一局"))));
+		if (core.puzzles().length) body.appendChild(puzzlePanel());
+		return main;
+	}
+	const wins = recs.filter((r) => r.win).length, rate = Math.round(wins / recs.length * 100);
+	// the share of wins as a ring, the three numbers it is made of, and how the last matches went (newest on the right)
+	const last = recs.slice(0, 12).reverse();
+	const strip = h("div", { class: "streak", role: "img", "aria-label": T("最近 {0} 局", last.length) + T("：") + last.map(function (r) { return r.win ? T("胜") : T("负"); }).join(" ") });
+	for (const r of last) strip.appendChild(h("i", { class: r.win ? "w" : "l" }));
+	body.appendChild(h("section", { class: "panel stats rec-sum" },
+		h("div", { class: "ring" }, ringEl(wins / recs.length), h("div", { class: "stat ring-mid" }, h("b", { text: rate + "%" }), h("span", { text: T("胜率") }))),
+		h("div", { class: "rec-sum-side" },
+			h("div", { class: "rec-sum-nums" },
+				h("div", { class: "stat" }, h("b", { text: String(recs.length) }), h("span", { text: T("对局") })),
+				h("div", { class: "stat win" }, h("b", { text: String(wins) }), h("span", { text: T("胜") })),
+				h("div", { class: "stat lose" }, h("b", { text: String(recs.length - wins) }), h("span", { text: T("负") }))),
+			h("div", { class: "streak-box" }, h("small", { class: "muted", text: T("最近 {0} 局", last.length) }), strip))));
 	const lvTable = h("table", { class: "tbl" }, h("thead", null, h("tr", null, h("th", { text: T("对手水平") }), h("th", { class: "num", text: T("局") }), h("th", { class: "num", text: T("胜") }), h("th", { class: "num", text: T("胜率") }))));
 	const lvBody = h("tbody");
 	for (const L of LEVELS) {
 		const mine = recs.filter((r) => core.recordLevel(r) === L.n), w = mine.filter((r) => r.win).length;
-		lvBody.appendChild(h("tr", null, h("td", null, App.levelChip(L.n, L.name + " · " + L.word)), h("td", { class: "num", text: String(mine.length) }), h("td", { class: "num", text: String(w) }), h("td", { class: "num", text: mine.length ? Math.round(w / mine.length * 100) + "%" : "—" })));
+		lvBody.appendChild(h("tr", { class: "bar-row" + (mine.length ? "" : " none"), style: { "--p": (mine.length ? Math.round(w / mine.length * 100) : 0) + "%" } }, h("td", null, App.levelChip(L.n, h("span", { text: L.name + " · " + L.word }))), h("td", { class: "num", text: String(mine.length) }), h("td", { class: "num", text: String(w) }), h("td", { class: "num", text: mine.length ? Math.round(w / mine.length * 100) + "%" : "—" })));
 	}
 	lvTable.appendChild(lvBody);
+	lvTable.classList.add("bar-tbl");
 	body.appendChild(h("section", { class: "panel" }, h("h2", { text: T("按对手水平") }), h("div", { class: "tbl-wrap" }, lvTable)));
 	const by = new Map();
 	for (const r of recs) { const k = r.meName; const e = by.get(k) || { n: 0, w: 0, id: Number(r.me) }; e.n++; if (r.win) e.w++; by.set(k, e); }
-	const table = h("table", { class: "tbl" }, h("thead", null, h("tr", null, h("th", { text: T("我用的卡组") }), h("th", { text: T("点亮") }), h("th", { class: "num", text: T("局") }), h("th", { class: "num", text: T("胜") }), h("th", { class: "num", text: T("胜率") }))));
+	const table = h("table", { class: "tbl" }, h("thead", null, h("tr", null, h("th", { text: T("我用的卡组") }), h("th", { class: "col-lit", text: T("点亮") }), h("th", { class: "num", text: T("局") }), h("th", { class: "num", text: T("胜") }), h("th", { class: "num", text: T("胜率") }))));
 	const tb = h("tbody");
-	for (const [k, e] of Array.from(by.entries()).sort((a, b) => b[1].n - a[1].n)) tb.appendChild(h("tr", null, h("td", { text: k }), h("td", null, App.deckMarks(e.id)), h("td", { class: "num", text: String(e.n) }), h("td", { class: "num", text: String(e.w) }), h("td", { class: "num", text: Math.round(e.w / e.n * 100) + "%" })));
+	// (the five dots twice: in a column of their own, and - on a phone, where the name needs that room - under the name)
+	for (const [k, e] of Array.from(by.entries()).sort((a, b) => b[1].n - a[1].n)) tb.appendChild(h("tr", { class: "bar-row", style: { "--p": Math.round(e.w / e.n * 100) + "%" } }, h("td", null, h("span", { text: k }), h("span", { class: "lit-under" }, App.deckMarks(e.id))), h("td", { class: "col-lit" }, App.deckMarks(e.id)), h("td", { class: "num", text: String(e.n) }), h("td", { class: "num", text: String(e.w) }), h("td", { class: "num", text: Math.round(e.w / e.n * 100) + "%" })));
 	table.appendChild(tb);
-	body.appendChild(h("section", { class: "panel" }, h("h2", { text: T("按卡组") }), h("div", { class: "tbl-wrap" }, table), h("p", { class: "muted small", text: T("五个圆点是这副卡组赢过的档次：白、绿、紫、金、彩。清空战绩不会熄灭已经点亮的颜色。") })));
+	table.classList.add("bar-tbl");
+	body.appendChild(h("section", { class: "panel" }, h("h2", { text: T("按卡组") }), h("div", { class: "tbl-wrap" }, table), h("p", { class: "muted small lit-note", text: T("五个圆点是这副卡组赢过的档次：白、绿、紫、金、彩。清空战绩不会熄灭已经点亮的颜色。") })));
 	body.appendChild(heatPanel(core.stats(recs)));
 	const kept = core.recList().length;
 	body.appendChild(puzzlePanel());
-	body.appendChild(h("section", { class: "panel" }, h("div", { class: "panel-row" }, h("h2", { text: T("全部对局") }),
+	body.appendChild(h("section", { class: "panel rec-all" }, h("div", { class: "panel-row" }, h("h2", { text: T("全部对局") }),
 		h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: function () { App.confirm(kept ? T("清空全部战绩？录像也会一起删掉。这一步不能撤销。") : T("清空全部战绩？这一步不能撤销。"), T("清空"), true).then(function (ok) { if (ok) { core.store.set("records", []); core.recClear().then(render, render); } }); } }, T("清空"))),
 		// every match is kept as a recording since 2.0.0: the newest REC_KEEP of them
 		h("p", { class: "muted small rec-note", "data-recs": String(kept), text: kept ? T("带 ▶ 的对局存着录像（现在 {0} 局，最多留最近 {1} 局）：可以一步一步回看，也可以从任意一步接着打。", kept, core.REC_KEEP) : T("从这一版起，打完的对局会存下录像：可以一步一步回看，也可以从任意一步接着打。") }),
 		recordList(recs)));
 	return main;
 };
+
+// a share as a ring (0 .. 1): the track, and the part of it that is won
+function ringEl(share) {
+	const s = document.createElementNS(NS, "svg"), R = 52, C = 2 * Math.PI * R, part = Math.max(0, Math.min(1, share || 0));
+	s.setAttribute("viewBox", "0 0 120 120"); s.setAttribute("class", "ring-svg"); s.setAttribute("aria-hidden", "true");
+	const circle = function (cls, dash) {
+		const c = document.createElementNS(NS, "circle");
+		c.setAttribute("cx", "60"); c.setAttribute("cy", "60"); c.setAttribute("r", String(R)); c.setAttribute("class", cls);
+		if (dash) { c.setAttribute("stroke-dasharray", dash); c.setAttribute("transform", "rotate(-90 60 60)"); }
+		return c;
+	};
+	s.appendChild(circle("ring-track"));
+	if (part > 0) s.appendChild(circle("ring-arc", (C * part).toFixed(1) + " " + C.toFixed(1)));
+	return s;
+}
+App.ringEl = ringEl;
+// the drawing of a page on which nothing is yet (a few strokes of the tool's own)
+const EMPTY_ART = {
+	chart: "M14 82h68M24 82V58M40 82V40M56 82V50M72 82V28M20 26l14-8 14 6 14-10 14 4",
+	target: "M48 18a30 30 0 1 0 0 60 30 30 0 0 0 0-60zM48 33a15 15 0 1 0 0 30 15 15 0 0 0 0-30zM48 46a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM70 20l8-8M78 12v10M78 12H68",
+	cards: "M30 26h30a4 4 0 0 1 4 4v42a4 4 0 0 1-4 4H30a4 4 0 0 1-4-4V30a4 4 0 0 1 4-4zM40 18h30a4 4 0 0 1 4 4v42M38 44h14M45 37v14",
+};
+function emptyArt(name) {
+	const s = document.createElementNS(NS, "svg");
+	s.setAttribute("viewBox", "0 0 96 96"); s.setAttribute("class", "art"); s.setAttribute("aria-hidden", "true");
+	const pth = document.createElementNS(NS, "path");
+	pth.setAttribute("d", EMPTY_ART[name] || EMPTY_ART.chart); pth.setAttribute("fill", "none"); pth.setAttribute("stroke", "currentColor"); pth.setAttribute("stroke-width", "3"); pth.setAttribute("stroke-linecap", "round"); pth.setAttribute("stroke-linejoin", "round");
+	s.appendChild(pth);
+	return s;
+}
+App.emptyArt = emptyArt;
 
 // ------------------------------------------------------------------ the records as heat maps (2.0.0)
 // Counted by core.stats(): my decks against the opponent's levels, my decks against the opponent's decks, and the
@@ -726,6 +907,10 @@ function heatCell(c, label) {
 	const td = h("td", { class: "heat", "data-n": String(c.n), "data-w": String(c.w), title: said, "aria-label": label + T("：") + said }, h("b", { text: Math.round(p * 100) + "%" }), h("small", { text: String(c.n) }));
 	td.style.background = (p >= 0.5 ? "rgba(108, 199, 121, " : "rgba(238, 111, 98, ") + a.toFixed(2) + ")";
 	return td;
+}
+// the name of a month as the language in use writes it short ("11月", "Nov")
+function monthName(m) {
+	try { return new Date(2000, m - 1, 1).toLocaleDateString(T.lang === "en" ? "en" : (T.lang === "ja" ? "ja" : "zh-CN"), { month: "short" }); } catch (e) { return String(m); }
 }
 function calendarEl(st) {
 	const cols = core.calendar(st, 12), max = Math.max.apply(null, [1].concat([].concat.apply([], cols).map(function (d) { return d.n; })));
@@ -741,7 +926,16 @@ function calendarEl(st) {
 		}
 		grid.appendChild(c);
 	}
-	return h("div", { class: "cal-wrap" }, grid, say, h("p", { class: "muted small", text: T("一列是一周（周一在上），最右边一列是这一周。颜色越深，那天打得越多。") }));
+	// (2.1.0) over each week that a month begins in: the month; under the grid: what the depth of the colour means
+	const months = h("div", { class: "cal-months", "aria-hidden": "true" });
+	let before = "";
+	for (const col of cols) {
+		const first = col.find(function (d) { return !d.later; }) || col[0], m = first ? String(first.key).slice(5, 7) : "";
+		months.appendChild(h("span", { text: m && m !== before ? monthName(Number(m)) : "" }));
+		before = m || before;
+	}
+	const legend = h("div", { class: "cal-legend", "aria-hidden": "true" }, h("span", { text: T("少") }), [0.3, 0.55, 0.78, 1].map(function (o) { const i = h("i"); i.style.opacity = String(o); return h("b", null, i); }), h("span", { text: T("多") }));
+	return h("div", { class: "cal-wrap" }, months, grid, legend, say, h("p", { class: "muted small", text: T("一列是一周（周一在上），最右边一列是这一周。颜色越深，那天打得越多。") }));
 }
 function heatPanel(st) {
 	const sec = h("section", { class: "panel panel-heat" }), box = h("div", { class: "heat-box" });
@@ -753,8 +947,8 @@ function heatPanel(st) {
 		for (const b of Array.from(seg.children)) { const on = b.getAttribute("data-heat") === heatView; b.classList.toggle("on", on); b.setAttribute("aria-checked", on ? "true" : "false"); }
 		if (heatView === "days") { box.appendChild(calendarEl(st)); return; }
 		const byLevel = heatView === "levels";
-		const cols = byLevel ? LEVELS.map(function (L) { return { key: L.n - 1, head: App.levelChip(L.n), label: L.name }; }) : st.theirs.slice(0, 6).map(function (a) { return { key: a.name, head: h("span", { class: "heat-col", text: a.name }), label: shown(a.name) }; });
-		const tbl = h("table", { class: "tbl heat-tbl " + (byLevel ? "by-levels" : "by-decks") }, h("thead", null, h("tr", null, h("th", { text: T("我用的卡组") }), cols.map(function (c) { return h("th", { class: "num" }, c.head); }))));
+		const cols = byLevel ? LEVELS.map(function (L) { return { key: L.n - 1, head: App.levelChip(L.n, h("span", { text: L.name })), label: L.name }; }) : st.theirs.slice(0, 6).map(function (a) { return { key: a.name, head: h("span", { class: "heat-col", text: a.name }), label: shown(a.name) }; });
+		const tbl = h("table", { class: "tbl heat-tbl " + (byLevel ? "by-levels" : "by-decks") }, h("thead", null, h("tr", null, h("th", { text: T("我用的卡组") }), cols.map(function (c) { return h("th", { class: "num", "aria-label": c.label }, c.head); }))));
 		const tb = h("tbody");
 		for (const m of st.mine.slice(0, 8)) tb.appendChild(h("tr", { "data-deck": m.name }, h("th", { scope: "row" }, h("span", { class: "heat-name", text: m.name })), cols.map(function (c) { return heatCell(byLevel ? m.levels[c.key] : m.vs[c.key], shown(m.name) + " · " + c.label); })));
 		tbl.appendChild(tb);
@@ -783,14 +977,19 @@ App.views.puzzles = function () {
 	const main = page(T("错题本"), { back: "records", sub: list.length ? T("共 {0} 道", list.length) : "" });
 	const body = main.body;
 	body.appendChild(h("section", { class: "panel" }, h("p", { class: "muted", text: T("每一道都是你自己的对局里的一个回合：当时有一条能直接赢的走法，而那一局没有在那个回合赢下来。牌桌会摆回那一刻，目标是在这个回合里赢。残局不记入战绩，也不点亮颜色。") })));
-	if (!list.length) { body.appendChild(h("section", { class: "panel" }, h("p", { class: "muted", text: T("现在还没有残局。打完一局后点「分析这一局」，找到的回合会自动放到这里。") }))); return main; }
+	if (!list.length) {
+		// none yet: a drawing, what will be here, and the way to where they come from
+		body.appendChild(h("section", { class: "panel empty" }, emptyArt("target"), h("h3", { text: T("还没有残局") }), h("p", { text: T("现在还没有残局。打完一局后点「分析这一局」，找到的回合会自动放到这里。") }),
+			h("a", { class: "btn btn-plain", href: "#/records" }, icon("chart"), T("去看战绩"))));
+		return main;
+	}
 	const ul = h("ul", { class: "pz-list" });
 	for (const p of list) {
 		ul.appendChild(h("li", { class: "pz" + (p.solved ? " solved" : ""), "data-puzzle": p.id },
 			h("span", { class: "pz-mark" }, p.solved ? icon("check") : icon("target")),
 			h("span", { class: "pz-main" }, h("b", { text: T("第 {0} 回合", p.turn) }), h("span", { text: T("{0}  对  {1}", p.names[0], p.names[1]) })),
 			h("span", { class: "pz-sub" }, App.levelChip(p.level), T("{0} · 试过 {1} 次，解出 {2} 次", fmtDate(p.t), p.tries, p.solved)),
-			h("button", { type: "button", class: "btn btn-primary btn-sm pz-go", "data-act": "pz-open", onclick: function () { App.puzzleOpen(p.id); } }, p.tries ? T("再打") : T("开始")),
+			h("button", { type: "button", class: "btn btn-tint btn-sm pz-go", "data-act": "pz-open", onclick: function () { App.puzzleOpen(p.id); } }, p.tries ? T("再打") : T("开始")),
 			h("button", { type: "button", class: "btn-icon pz-del", "aria-label": T("删掉这道残局"), title: T("删掉这道残局"), onclick: function () { core.puzzleDrop(p.id).then(render, render); } }, icon("trash"))));
 	}
 	body.appendChild(h("section", { class: "panel" }, h("div", { class: "panel-row" }, h("h2", { text: T("全部残局") }),
@@ -814,7 +1013,7 @@ App.views.settings = function () {
 	function toggle(label, sub, key, onChange) {
 		const input = h("input", { type: "checkbox", class: "switch", checked: prefs[key] ? true : null });
 		input.addEventListener("change", function () { const p = {}; p[key] = input.checked; core.setPrefs(p); if (onChange) onChange(input.checked); });
-		return h("label", { class: "row" }, h("span", { class: "row-text" }, h("b", { text: label }), sub ? h("small", { text: sub }) : null), input);
+		return h("label", { class: "row", "data-switch": key }, h("span", { class: "row-text" }, h("b", { text: label }), sub ? h("small", { text: sub }) : null), input);
 	}
 	function seg(label, key, options, sub) {
 		const box = h("div", { class: "seg" });
@@ -837,7 +1036,10 @@ App.views.settings = function () {
 		};
 		fillLook();
 		body.appendChild(h("section", { class: "panel" }, h("h2", { text: T("配色") }), lookRow,
-			h("p", { class: "muted small", text: T("现成的有浅色、米色、浅灰、深色（原来的样子）、纯黑，也可以跟随手机的浅色 / 深色模式；还可以自己挑一个背景色和一个强调色，文字、面板、边框会自动配成看得清的。") })));
+			h("p", { class: "muted small", text: T("现成的有浅色、米色、浅灰、深色（原来的样子）、纯黑，也可以跟随手机的浅色 / 深色模式；还可以自己挑一个背景色和一个强调色，文字、面板、边框会自动配成看得清的。") }),
+			// (2.1.0) how the interface moves and what it is made of: less of both where that is wanted
+			toggle(T("减少界面动效"), T("页面切换、面板弹出、牌扇展开这些界面上的动作都收短或去掉。设备本身设了「减弱动态效果」时，不用打开也是这样。对战里的动画在下面的「对战」里单独开关。"), "calm", function () { App.applyFeel(); }),
+			toggle(T("不用半透明效果"), T("悬浮的导航栏和回看用的那一条改成不透明的底色。设备卡顿或者看不清时可以打开。"), "solid", function () { App.applyFeel(); })));
 	}
 	if (App.mat) {
 		const matRow = h("div", { class: "mat-row" });
@@ -878,6 +1080,20 @@ App.views.settings = function () {
 					} }, T("保存")),
 					h("button", { type: "button", class: "btn btn-ghost btn-sm", "data-act": "hd-reset", onclick: function () { core.setPrefs({ hdUrl: core.HD_URL }); App.inspect.forget(); render(); } }, T("恢复默认")))),
 			h("p", { class: "muted small", text: T("大图不是这个工具带的，也不存进这台设备：每次都是你的浏览器直接向对方的网站要，对方能看到你的 IP 和这个网页所在的网站。只在你检视某张卡的时候要那一张，不成批下载；关掉「显示卡图」时也不要。大图比平时的卡图大得多，用流量时留意。同一个编号的平行闪卡（★、★★ 那些）用的是同一张不带闪纹的大图；预组里的版本在对方那里没有图时，会改用同一张图的另一个版本。") })));
+	}
+	if (App.coin) {
+		const coinRow = h("div", { class: "mat-row coin-row" });
+		const fillCoin = function () {
+			clear(coinRow);
+			coinRow.appendChild(h("span", { class: "coin-thumb" }, App.coin.face("head", 0)));
+			coinRow.appendChild(h("span", { class: "row-text" }, h("b", { text: T("硬币：{0}", App.coin.nameOf()) }), h("small", { text: T("对战里投硬币时看到的那一枚。") })));
+			coinRow.appendChild(h("button", { type: "button", class: "btn btn-plain btn-sm", "data-act": "coin", onclick: function () { App.coin.picker({ onClose: fillCoin }); } }, icon("dice"), T("选择")));
+		};
+		fillCoin();
+		body.appendChild(h("section", { class: "panel", "data-row": "coin" }, h("h2", { text: T("硬币") }), coinRow,
+			h("p", { class: "muted small", text: T("自带八枚，也可以自己做一枚：挑材质，给正面和反面各选一个图案，或者上传自己的图片。还能把它拿起来看：拖动转动、翻面、抛一次。只换外观，对战里投出正面还是反面不受影响。") }),
+			h("div", { class: "btn-row" }, h("button", { type: "button", class: "btn btn-plain btn-sm", "data-act": "coin-view", onclick: function () { App.coin.view(); } }, icon("cube"), T("立体检视")),
+				h("button", { type: "button", class: "btn btn-plain btn-sm", "data-act": "coin-edit", onclick: function () { App.coin.editor({ onDone: fillCoin }); } }, icon("edit"), T("自己做一枚")))));
 	}
 	const imgPanel = h("section", { class: "panel" }, h("h2", { text: T("卡图") }),
 		toggle(T("显示卡图"), T("运行时从公开的简体中文卡牌数据集载入（每张约 0.3 MB）。关掉就只显示文字卡面，省流量。"), "images", function () { App.dropImages(); }));
@@ -1092,6 +1308,7 @@ App.start = function (o) {
 	if (App.initInspect) App.initInspect(core);
 	if (App.initTutor) App.initTutor(core);
 	if (App.initLeague) App.initLeague(core);
+	if (App.initCoin) App.initCoin(core);
 	if (App.initBattle) App.initBattle(core);
 	const p = core.prefs();
 	if (p.confirmEnd === undefined) core.setPrefs({ confirmEnd: true });

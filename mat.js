@@ -534,7 +534,7 @@ function install(App) {
 		function draw() {
 			clear(body);
 			const st = core.mats();
-			const bodyW = Math.max(220, (sheet.body.clientWidth || Math.min(window.innerWidth, 680)) - 32);
+			const bodyW = Math.max(220, App.roomIn(sheet.body, Math.min(window.innerWidth, 680) - 32));
 			const cols = bodyW < 420 ? 4 : (bodyW < 620 ? 5 : 6);
 			const size = thumbSize(Math.floor((bodyW - (cols - 1) * 8) / cols)), tw = size[0], th = size[1];
 			const own = deckId != null ? (st.decks[String(deckId)] || null) : null;
@@ -690,7 +690,7 @@ function install(App) {
 			body: [frame, tools, ctl], buttons: buttons });
 		// the copy of the screen is as large as the sheet has room for
 		// (on a short screen it is kept lower, so that the sliders under it need no scrolling)
-		const bw = Math.max(160, (sheet.body.clientWidth || Math.min(W, 680)) - 32), maxH = Math.max(170, Math.min(H * (H < 700 ? 0.34 : 0.44), 440));
+		const bw = Math.max(160, App.roomIn(sheet.body, Math.min(W, 680) - 32)), maxH = Math.max(170, Math.min(H * (H < 700 ? 0.34 : 0.44), 440));
 		k = Math.min(bw / W, maxH / H);
 		frame.style.width = (W * k).toFixed(1) + "px"; frame.style.height = (H * k).toFixed(1) + "px";
 		stage.style.transform = "scale(" + k.toFixed(5) + ")";

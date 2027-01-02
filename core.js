@@ -7,7 +7,7 @@ if (typeof T === "undefined" && typeof require === "function") require("./i18n.j
 })(typeof self !== "undefined" ? self : this, function () {
 "use strict";
 
-const VERSION = "2.0.0";
+const VERSION = "2.1.0";
 const STORE_PREFIX = "ptcgtable:v1:";
 // pilot.js: the general play style for decks that have none of their own
 const PilotLib = (typeof module === "object" && module.exports) ? require("./pilot.js") : (typeof self !== "undefined" ? self.PTCGPilot : null);
@@ -1154,6 +1154,39 @@ function create(opts) {
 		return core.back();
 	};
 
+	// ------------------------------------------------------------ the coin (2.1.0)
+	// Which coin is tossed at the table (and turned about in the coin viewer): one of the coins the tool brings, or
+	// one of the player's own making - a metal, and for each side a sign of the tool's or a picture of the player's.
+	// Only what the coin looks like: how a toss comes out is the engine's business, as ever. A picture of the
+	// player's is small (it is drawn down to the size of a coin face before it is kept) and is kept here, with the
+	// description, as text - so a backup carries it as it carries everything else in this store.
+	//   { id: "<name>" }                                   one of the tool's coins (coin.js knows them; unknown names fall back there)
+	//   { id: "diy", metal, head: side, tail: side }       side: { sign: "<name>" } or { pic: "data:image/jpeg;base64,..." }
+	const COIN_NAME = /^[a-z0-9]{1,16}$/, COIN_PIC = /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]{200,90000}$/;
+	function cleanCoinSide(s, fallback) {
+		if (s && typeof s === "object") {
+			if (typeof s.pic === "string" && COIN_PIC.test(s.pic)) return { pic: s.pic };
+			if (typeof s.sign === "string" && COIN_NAME.test(s.sign)) return { sign: s.sign };
+		}
+		return { sign: fallback };
+	}
+	function cleanCoin(c) {
+		if (!c || typeof c !== "object" || typeof c.id !== "string" || !COIN_NAME.test(c.id)) return { id: "brass" };
+		if (c.id !== "diy") return { id: c.id };
+		return { id: "diy", metal: typeof c.metal === "string" && COIN_NAME.test(c.metal) ? c.metal : "brass", head: cleanCoinSide(c.head, "fan"), tail: cleanCoinSide(c.tail, "rings") };
+	}
+	core.coin = function () { return cleanCoin(store.get("coin", null)); };
+	// the coin of the player's own making, whether it is the one in use or not (null: none was made)
+	core.coinDiy = function () { const v = store.get("coindiy", null); const c = v ? cleanCoin(v) : null; return c && c.id === "diy" ? c : null; };
+	// -> the coin that is now kept (the tool's first coin is what a device that never chose has: nothing is stored
+	// for it). A coin of the player's making is also put aside, so that it can be chosen again after another one.
+	core.setCoin = function (c) {
+		const v = cleanCoin(c);
+		if (v.id === "brass") store.remove("coin"); else store.set("coin", v);
+		if (v.id === "diy") store.set("coindiy", v);
+		return core.coin();
+	};
+
 	// ------------------------------------------------------------ the match in progress (survives a reload)
 	// two decks as a recording holds them: objects with a list of cards each
 	function deckPairOk(d) { return Array.isArray(d) && d.length === 2 && d.every(function (x) { return !!x && typeof x === "object" && Array.isArray(x.cards) && x.cards.length > 0 && x.cards.length <= 60; }); }
@@ -1255,7 +1288,7 @@ function create(opts) {
 
 	// ------------------------------------------------------------ backup
 	core.exportBackup = function () {
-		return { app: "ptcgtable", version: VERSION, exported: new Date().toISOString(), imgrev: IMG_REV, userdecks: store.get("userdecks", {}), skins: store.get("skins", {}), prefs: store.get("prefs", {}), records: store.get("records", []), progress: core.progressAll(), mat: core.mats(), notes: core.notes(), back: core.back(), deckhist: core.deckHist(), gym: store.get("gym", null), cup: store.get("cup", null) };
+		return { app: "ptcgtable", version: VERSION, exported: new Date().toISOString(), imgrev: IMG_REV, userdecks: store.get("userdecks", {}), skins: store.get("skins", {}), prefs: store.get("prefs", {}), records: store.get("records", []), progress: core.progressAll(), mat: core.mats(), notes: core.notes(), back: core.back(), coin: core.coin(), coinDiy: core.coinDiy(), deckhist: core.deckHist(), gym: store.get("gym", null), cup: store.get("cup", null) };
 	};
 	core.importBackup = function (obj, mode) {
 		if (!obj || obj.app !== "ptcgtable" || typeof obj.userdecks !== "object") throw new Error(T("不是这个工具的备份文件"));
@@ -1385,13 +1418,19 @@ function create(opts) {
 		let backTaken = false;                                // the picture itself comes afterwards (inspect.js), like the pictures for the table
 		if (mode === "replace") { if (backIn.pic) { store.set("back", backIn); backTaken = true; } else store.remove("back"); }
 		else if (backIn.pic && !core.back().pic) { store.set("back", backIn); backTaken = true; }
+		// (2.1.0) the coin: a backup that replaces brings its own (or the tool's first one); one that is merged only
+		// where this device never chose
+		const diyIn = obj.coinDiy ? cleanCoin(obj.coinDiy) : null;
+		if (mode === "replace") { if (diyIn && diyIn.id === "diy") store.set("coindiy", diyIn); else store.remove("coindiy"); }
+		else if (diyIn && diyIn.id === "diy" && !core.coinDiy()) store.set("coindiy", diyIn);
+		if (mode === "replace") core.setCoin(obj.coin); else if (obj.coin && store.get("coin", null) === null) core.setCoin(obj.coin);
 		core.sideImport(obj, mode === "replace");              // (2.0.0: the decks' versions, the gym challenge, tournaments)
 		return { decks: Object.keys(safeDecks).length, records: recs.length, mats: core.mats().imgs.map((im) => im.id), notes: Object.keys(notesIn).length, back: backTaken };
 	};
 	core.clearAll = function () {
 		const lang = core.lang();
 		for (const k of Object.keys(userDecks)) { try { db.delete_deck(Number(k)); } catch (e) { /* ignore */ } delete userDecks[k]; }
-		for (const k of ["userdecks", "skins", "prefs", "records", "current", "progress", "mat", "tutor", "look", "notes", "back", "langpic", "recs", "puzzles", "deckhist", "gym", "cup"]) store.remove(k);
+		for (const k of ["userdecks", "skins", "prefs", "records", "current", "progress", "mat", "tutor", "look", "notes", "back", "langpic", "recs", "puzzles", "deckhist", "gym", "cup", "coin", "coindiy"]) store.remove(k);
 		blobs.clear().catch(function () { /* nothing to be done */ });              // the recordings
 		// The language stays (and nothing else of the settings): it belongs to whoever is looking at this device, not
 		// to the data - a tool that has just deleted everything must not come back in a language its owner did not choose.
